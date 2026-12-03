@@ -147,7 +147,23 @@ archive stack creates, not this one.
   is the only region whose ACM certificates CloudFront accepts, so deploying
   there keeps the stack self-contained.
 - **Check for an existing OIDC provider.** An account holds at most one per
-  issuer: `aws iam list-open-id-connect-providers`.
+  issuer, and any account that already uses GitHub Actions probably has it:
+
+  ```bash
+  aws iam list-open-id-connect-providers
+  ```
+
+  If `token.actions.githubusercontent.com` is listed, deploy with
+  `CreateOidcProvider=false ExistingOidcProviderArn=<that arn>`. Skipping this
+  fails the changeset before anything is created, with only
+  `[AWS::EarlyValidation::ResourceExistenceCheck]` to go on — neither
+  `describe-change-set` nor `describe-stack-events` says which resource it
+  meant, so check the provider first rather than working backwards from that.
+
+  Confirm the existing provider lists `sts.amazonaws.com` as an audience
+  (`aws iam get-open-id-connect-provider --open-id-connect-provider-arn <arn>`),
+  since the publisher role's trust policy requires it. Its thumbprints do not
+  matter: IAM no longer validates them for well-known providers like GitHub.
 
 ## A second archive, later
 
