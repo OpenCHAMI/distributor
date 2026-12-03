@@ -55,6 +55,26 @@ fatal() {
 }
 
 ################################################################################
+# The region the AWS CLI will actually use, in the CLI's own order of
+# precedence. `aws configure get region` cannot answer this on its own: it reads
+# only the config file, so an AWS_REGION overriding the file would go unseen and
+# the checks below would judge the wrong region.
+# Globals:
+#   AWS_REGION, AWS_DEFAULT_REGION.
+# Outputs:
+#   The region on stdout, or nothing when none is set anywhere.
+################################################################################
+resolve_region() {
+  if [[ -n "${AWS_REGION:-}" ]]; then
+    printf '%s\n' "${AWS_REGION}"
+  elif [[ -n "${AWS_DEFAULT_REGION:-}" ]]; then
+    printf '%s\n' "${AWS_DEFAULT_REGION}"
+  else
+    aws configure get region
+  fi
+}
+
+################################################################################
 # Ends the run unless the AWS CLI is installed with working credentials.
 # Returns:
 #   0, or never when either check fails.
@@ -142,8 +162,10 @@ main() {
   shift
   [[ -f "${TEMPLATE}" ]] || fatal "the template ${TEMPLATE} is missing"
   abort_unless_aws_ready
-  region="$(aws configure get region)"
-  [[ -n "${region}" ]] || fatal "no region is configured (set AWS_REGION, or aws configure)"
+  region="$(resolve_region)"
+  [[ -n "${region}" ]] ||
+    fatal "no region is set; export AWS_REGION, or give the profile one with" \
+      "aws configure set region <region> --profile <profile>"
   abort_if_certificate_region_wrong "${region}" "$@"
 
   info "deploying ${stack} to ${region}"
