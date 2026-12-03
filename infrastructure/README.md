@@ -5,8 +5,9 @@ SPDX-License-Identifier: MIT
 
 # Infrastructure
 
-The production target the distributor publishes into, as one CloudFormation
-stack: the archive bucket, a CloudFront distribution serving it over HTTPS on
+The production target the distributor publishes into, as CloudFormation.
+`deployer-role.yaml` creates the identity that manages it;
+`packages-archive.yaml` is the target itself: the archive bucket, a CloudFront distribution serving it over HTTPS on
 `packages.openchami.org`, and the GitHub OIDC role the publishing workflows
 assume. [Deployment](../docs/operations/deployment.md) describes what the
 distributor needs of a target; this builds it.
@@ -44,6 +45,58 @@ permission, because the cache policy honors the origin's `Cache-Control` and
 metadata expires on its own; and an access key, because CloudFormation would
 expose the secret in stack state.
 
+## Who deploys it
+
+`packages-archive.yaml` creates IAM resources, so whoever deploys it holds real
+privilege. Rather than run it as an administrator every time,
+`deployer-role.yaml` creates a role scoped to this stack's resources, which
+maintainers assume. It is the one piece an administrator deploys by hand, once.
+
+Three facts are needed first, all visible in the console:
+
+| Fact | Where |
+|---|---|
+| Account ID | Top-right account menu, or `aws sts get-caller-identity` |
+| Your principal ARN | IAM, then Users or Roles, for the identity you sign in with |
+| Hosted zone ID | Route 53, then Hosted zones, for `openchami.org` |
+
+Deploy it in the account holding those zones, from the console (CloudFormation,
+Create stack, upload `deployer-role.yaml`) or as an administrator:
+
+```bash
+AWS_REGION=us-east-1 aws cloudformation deploy \
+  --template-file infrastructure/deployer-role.yaml \
+  --stack-name openchami-packages-deployer \
+  --capabilities CAPABILITY_NAMED_IAM \
+  --parameter-overrides \
+    TrustedPrincipalArns=arn:aws:iam::<account>:user/<you> \
+    OrgHostedZoneId=<openchami.org zone>
+```
+
+Add `DevHostedZoneId=<openchami.dev zone>` only when a sandbox archive is
+actually wanted; the role should not be able to write a zone it has no use for.
+
+Then add its `DeployerRoleArn` output to `~/.aws/config`:
+
+```ini
+[profile openchami-packages]
+role_arn = arn:aws:iam::<account>:role/openchami-packages-deployer
+source_profile = <your existing profile>
+mfa_serial = <your MFA device arn>
+region = us-east-1
+```
+
+What the role may do is bounded three ways: it only touches stacks, buckets and
+IAM names beginning with `ResourceNamePrefix`; it only writes DNS in the zones
+named above; and it may only create principals carrying the
+`PermissionsBoundaryArn` the same stack creates, which caps them at object
+access to the archive bucket. That last one matters: without it, permission to
+create a role is permission to create a better one and assume it.
+
+Assuming the role requires MFA by default, so it cannot be used from CI. That is
+deliberate: the distributor's own publishing identity is the OIDC role the
+archive stack creates, not this one.
+
 ## Before deploying
 
 - **Pick the account.** It should be the one holding the `openchami.org` Route 53
@@ -57,14 +110,38 @@ expose the secret in stack state.
 - **Check for an existing OIDC provider.** An account holds at most one per
   issuer: `aws iam list-open-id-connect-providers`.
 
-## Deploying
+## A second archive, later
 
-The common case, in the zone's account, in `us-east-1`:
+Only the `openchami.org` archive is deployed. `openchami.dev` is a separate
+hosted zone, so the same template can stand up a throwaway archive there when
+the scheduled integration mirror ([#16](https://github.com/OpenCHAMI/distributor/issues/16))
+is picked up, and the suites stop needing a hand-made test bucket:
 
 ```bash
-AWS_REGION=us-east-1 infrastructure/deploy.sh openchami-packages \
-  HostedZoneId=<the openchami.org zone id>
+AWS_PROFILE=openchami-packages infrastructure/deploy.sh openchami-packages-sandbox \
+  DomainName=packages.openchami.dev \
+  BucketName=openchami-packages-sandbox \
+  HostedZoneId=<openchami.dev zone>
 ```
+
+Give it its own stack and bucket rather than a prefix in this one: a sandbox
+that can only write its own bucket cannot corrupt the real archive's metadata.
+Note that the whole `.dev` TLD is HSTS-preloaded, so a plain `http://` link to
+it will never work; the distribution redirects to HTTPS anyway, and dnf and apt
+don't care.
+
+## Deploying
+
+The common case, as the deployer role, in `us-east-1`:
+
+```bash
+AWS_PROFILE=openchami-packages infrastructure/deploy.sh openchami-packages \
+  HostedZoneId=<the openchami.org zone id> \
+  PermissionsBoundaryArn=<the PermissionsBoundaryArn output>
+```
+
+`PermissionsBoundaryArn` is required as the deployer role and optional as an
+administrator; the role may only create principals that carry it.
 
 If the hosted zone is in another account, request a certificate for
 `packages.openchami.org` in `us-east-1` there, then pass it and create the DNS

@@ -23,6 +23,7 @@ Metadata:
           - CloudFrontLogBucketDomainName
       - Label: {default: Publisher identity}
         Parameters:
+          - PermissionsBoundaryArn
           - GitHubOwner
           - GitHubRepositoryName
           - GitHubSubjectClaim
@@ -133,6 +134,14 @@ Parameters:
     Default: ''
     Description: ARN of the existing GitHub OIDC provider, when not creating one.
 
+  PermissionsBoundaryArn:
+    Type: String
+    Default: ''
+    Description: >-
+      Boundary attached to the publisher role and user. Required when deploying
+      as the deployer role from deployer-role.yaml, which may only create
+      principals that carry it; optional when deploying as an administrator.
+
   CreateFallbackIamUser:
     Type: String
     Default: 'false'
@@ -164,6 +173,7 @@ Conditions:
   ShouldCreateOidcProvider: !Equals [!Ref CreateOidcProvider, 'true']
   ShouldCreateFallbackIamUser: !Equals [!Ref CreateFallbackIamUser, 'true']
   HasLogBucket: !Not [!Equals [!Ref CloudFrontLogBucketDomainName, '']]
+  HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, '']]
 
 Resources:
   # The archive itself. Retained on stack delete: the packages clients have
@@ -394,6 +404,10 @@ Resources:
         Assumed by ${GitHubOwner}/${GitHubRepositoryName} workflows to publish
         the package archive.
       MaxSessionDuration: 3600
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Ref PermissionsBoundaryArn
+        - !Ref 'AWS::NoValue'
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -421,6 +435,10 @@ Resources:
     Condition: ShouldCreateFallbackIamUser
     Properties:
       UserName: !Sub '${AWS::StackName}-publisher-fallback'
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Ref PermissionsBoundaryArn
+        - !Ref 'AWS::NoValue'
       Tags:
         - {Key: application, Value: openchami-distributor}
 
