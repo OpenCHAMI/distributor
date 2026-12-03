@@ -102,7 +102,20 @@ AWS_REGION=us-east-1 aws cloudformation deploy \
 Add `DevHostedZoneId=<openchami.dev zone>` only when a sandbox archive is
 actually wanted; the role should not be able to write a zone it has no use for.
 
-Then add its `DeployerRoleArn` output to `~/.aws/config`:
+`aws cloudformation deploy` prints no outputs of its own, so read them back:
+
+```bash
+aws cloudformation describe-stacks --stack-name openchami-packages-deployer \
+  --query 'Stacks[0].Outputs' --output table
+```
+
+`DeployerRoleArn` is the role to assume; `PermissionsBoundaryArn` is what
+`packages-archive.yaml` takes as its `PermissionsBoundaryArn` parameter. Both
+are derived from `ResourceNamePrefix`, so with the default they are
+`<prefix>-deployer` and `<prefix>-publisher-boundary` under
+`arn:aws:iam::<account>:role/` and `arn:aws:iam::<account>:policy/`.
+
+Then add the `DeployerRoleArn` to `~/.aws/config`:
 
 ```ini
 [profile openchami-packages]
