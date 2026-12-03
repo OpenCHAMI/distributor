@@ -395,6 +395,28 @@ Resources:
               - s3:PutObject
               - s3:DeleteObject
             Resource: !Sub '${ArchiveBucket.Arn}/*'
+          # The two denies below are not redundant with the allows above. An
+          # allow-list only holds while this is the identity's only policy; a
+          # deny beats every allow, in any policy, forever. So even if this
+          # identity were granted administrator access by mistake, it still
+          # could not touch the website bucket, the hosted zones, or the
+          # distribution. That is what makes a key safe to hand to CI.
+          - Sid: DenyAnythingButArchivePublishing
+            Effect: Deny
+            NotAction:
+              - s3:ListBucket
+              - s3:GetBucketLocation
+              - s3:GetObject
+              - s3:PutObject
+              - s3:DeleteObject
+              - sts:GetCallerIdentity
+            Resource: '*'
+          - Sid: DenyEveryOtherBucket
+            Effect: Deny
+            Action: 's3:*'
+            NotResource:
+              - !GetAtt ArchiveBucket.Arn
+              - !Sub '${ArchiveBucket.Arn}/*'
 
   PublisherRole:
     Type: AWS::IAM::Role

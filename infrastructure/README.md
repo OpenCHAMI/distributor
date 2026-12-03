@@ -200,11 +200,49 @@ it applies a changed template; parameters left out keep their current value.
    ([#15](https://github.com/OpenCHAMI/distributor/issues/15)). Publishing stays
    blocked until they exist, whatever the infrastructure does.
 
-### The workflow change OIDC needs
+### An access key for the GitHub secrets
 
-`_publish.yml`, `_prune.yml` and `rekey.yml` read
-`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` today. To use the role instead,
-each job that touches the bucket needs `id-token: write` permission and a
+The distributor's workflows read `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY` today, so this is the path that works without touching
+them. Deploy with the user turned on, then mint its key:
+
+```bash
+... CreateFallbackIamUser=true PermissionsBoundaryArn=<the boundary output>
+
+aws iam create-access-key --user-name openchami-packages-publisher-fallback
+```
+
+The secret is shown once. Put the pair in the repository's secrets and keep no
+other copy.
+
+What that key can do is five S3 actions on the archive bucket, and nothing else:
+
+| | |
+|---|---|
+| Can | list, read, write and delete objects in the archive bucket |
+| Cannot | the website bucket, any other bucket, Route 53, CloudFront, ACM, IAM |
+
+The "cannot" half is enforced twice over. The policy grants nothing outside the
+archive bucket, and it also *denies* everything but those five actions, plus any
+S3 action outside that bucket. The denies are the part that matters for a
+credential living in CI: an allow-list stops holding the moment someone
+attaches a second policy to the user, whereas a deny beats every allow in every
+policy, permanently. So this key cannot reach the website or the DNS zones even
+if it were later granted administrator access by mistake.
+
+Passing `PermissionsBoundaryArn` adds a third layer, capping the user before its
+policies are even evaluated. It is worth doing for a CI credential: the boundary
+comes from `deployer-role.yaml`, which costs nothing to deploy for its sake
+alone.
+
+Two consequences of the denies worth knowing: the key cannot create a CloudFront
+invalidation, which publishing does not need since metadata expires on its own;
+and it cannot read its own IAM policies, so `aws iam get-user` from CI will fail.
+
+### Moving to OIDC later
+
+Once the workflows can be changed, the role removes the long-lived credential
+entirely. Each job that touches the bucket needs `id-token: write` and a
 credentials step before the script runs:
 
 ```yaml
@@ -223,14 +261,9 @@ The scripts need no change: the action exports the same environment the AWS CLI
 already reads. Pin the action by commit SHA, as the repo's other workflows do.
 Set `AWS_REGION` as a repository variable too, or read it from the config.
 
-Until that lands, deploy with `CreateFallbackIamUser=true`, mint the key out of
-band, and set it as the two secrets:
-
-```bash
-aws iam create-access-key --user-name openchami-packages-publisher-fallback
-```
-
-Delete the user once the role is in use, and set `CreateFallbackIamUser=false`.
+The role carries the same policy, and so the same denies. When it is in use,
+delete the key, redeploy with `CreateFallbackIamUser=false`, and the user goes
+with it.
 
 ### Tightening the trust later
 
