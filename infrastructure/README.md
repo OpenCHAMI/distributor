@@ -57,10 +57,36 @@ Three facts are needed first, all visible in the console:
 | Fact | Where |
 |---|---|
 | Account ID | Top-right account menu, or `aws sts get-caller-identity` |
-| Your principal ARN | IAM, then Users or Roles, for the identity you sign in with |
+| Your principal ARN | CloudShell, then `aws sts get-caller-identity` |
 | Hosted zone ID | Route 53, then Hosted zones, for `openchami.org` |
 
-Deploy it in the account holding those zones, from the console (CloudFormation,
+### Signing in through IAM Identity Center
+
+If `aws sts get-caller-identity` returns an `assumed-role` ARN containing
+`AWSReservedSSO`, sign-in is through Identity Center and there is no IAM user
+ARN to name. The underlying role's name carries a hash that changes when its
+permission set is re-provisioned, so naming it would break the trust policy
+quietly later. Trust the account root and narrow it by pattern instead:
+
+```bash
+  --parameter-overrides \
+    TrustedPrincipalArns=arn:aws:iam::<account>:root \
+    TrustedPrincipalArnPattern='arn:aws:iam::<account>:role/aws-reserved/sso.amazonaws.com/*Administrator*' \
+    OrgHostedZoneId=<openchami.org zone>
+```
+
+The root principal alone would let any principal in the account that its own
+policy permits assume the role, which is why the pattern is not optional here.
+
+Identity Center sets `aws:MultiFactorAuthPresent` only when MFA was actually
+used at sign-in. If the account's permission sets don't enforce MFA, leave
+`RequireMultiFactorAuth` on and fix the permission set rather than turning the
+check off — but if assuming the role fails with an access denied that mentions
+no matching policy, that condition is the first thing to check.
+
+### Deploying it
+
+Deploy it in the account holding the zone, from the console (CloudFormation,
 Create stack, upload `deployer-role.yaml`) or as an administrator:
 
 ```bash
@@ -130,7 +156,7 @@ Note that the whole `.dev` TLD is HSTS-preloaded, so a plain `http://` link to
 it will never work; the distribution redirects to HTTPS anyway, and dnf and apt
 don't care.
 
-## Deploying
+## Deploying the archive
 
 The common case, as the deployer role, in `us-east-1`:
 

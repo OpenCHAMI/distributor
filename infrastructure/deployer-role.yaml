@@ -13,7 +13,11 @@ Metadata:
   AWS::CloudFormation::Interface:
     ParameterGroups:
       - Label: {default: Who may deploy}
-        Parameters: [TrustedPrincipalArns, RequireMultiFactorAuth, MaxSessionDurationSeconds]
+        Parameters:
+          - TrustedPrincipalArns
+          - TrustedPrincipalArnPattern
+          - RequireMultiFactorAuth
+          - MaxSessionDurationSeconds
       - Label: {default: What they may touch}
         Parameters: [ResourceNamePrefix, OrgHostedZoneId, DevHostedZoneId]
 
@@ -24,6 +28,20 @@ Parameters:
       IAM principals allowed to assume the deployer role, e.g.
       arn:aws:iam::<account>:user/alovelltroy or an SSO permission-set role ARN.
       Use the identity you sign in to the console with, not an access key.
+      With IAM Identity Center, whose role names carry a provisioning hash that
+      changes when a permission set is re-provisioned, set this to the account
+      root (arn:aws:iam::<account>:root) and narrow it with
+      TrustedPrincipalArnPattern instead of naming the role.
+
+  TrustedPrincipalArnPattern:
+    Type: String
+    Default: ''
+    Description: >-
+      Optional further condition on who may assume the role, matched against
+      aws:PrincipalArn. Needed when TrustedPrincipalArns is the account root,
+      which on its own lets any principal in the account that its own policy
+      permits assume the role. For Identity Center, something like
+      arn:aws:iam::<account>:role/aws-reserved/sso.amazonaws.com/*Administrator*
 
   RequireMultiFactorAuth:
     Type: String
@@ -68,6 +86,7 @@ Conditions:
   ShouldRequireMultiFactorAuth: !Equals [!Ref RequireMultiFactorAuth, 'true']
   HasOrgHostedZone: !Not [!Equals [!Ref OrgHostedZoneId, '']]
   HasDevHostedZone: !Not [!Equals [!Ref DevHostedZoneId, '']]
+  HasPrincipalArnPattern: !Not [!Equals [!Ref TrustedPrincipalArnPattern, '']]
   HasAnyHostedZone: !Or [!Condition HasOrgHostedZone, !Condition HasDevHostedZone]
 
 Resources:
@@ -276,7 +295,14 @@ Resources:
             Condition: !If
               - ShouldRequireMultiFactorAuth
               - Bool: {aws:MultiFactorAuthPresent: 'true'}
-              - !Ref 'AWS::NoValue'
+                StringLike: !If
+                  - HasPrincipalArnPattern
+                  - {aws:PrincipalArn: !Ref TrustedPrincipalArnPattern}
+                  - !Ref 'AWS::NoValue'
+              - !If
+                - HasPrincipalArnPattern
+                - StringLike: {aws:PrincipalArn: !Ref TrustedPrincipalArnPattern}
+                - !Ref 'AWS::NoValue'
       Tags:
         - {Key: application, Value: openchami-distributor}
 
