@@ -40,10 +40,9 @@ publish / prune / rekey  --(assume role via OIDC)-->  S3 bucket
 | Publisher role | Assumed by workflows in `OpenCHAMI/distributor` running on `main`. |
 | IAM user | Optional fallback for the static-key path. Off by default, and no access key is created. |
 
-Two things it deliberately does not create: a `cloudfront:CreateInvalidation`
-permission, because the cache policy honors the origin's `Cache-Control` and
-metadata expires on its own; and an access key, because CloudFormation would
-expose the secret in stack state.
+The publisher only accesses S3. Operators use the deployer role for exceptional CloudFront
+invalidations. Create the fallback access key outside CloudFormation to keep the secret out of
+stack state.
 
 ## Who deploys it
 
@@ -302,27 +301,28 @@ Environment and redeploying with
 `GitHubSubjectClaim=environment:<name>` narrows that to jobs that cleared the
 environment's reviewers.
 
+## Cache migration
+
+Before relying on RPM revalidation on an archive that previously served RPMs as immutable,
+ensure existing `rpm/packages/` objects carry `public,max-age=0,must-revalidate`. A rekey
+updates the headers on the RPMs it rewrites. Verify the headers for RPMs the run skips and
+update any that still carry the old header, preserving bytes and other object metadata.
+Use the deployer or an authorized operator to invalidate `/rpm/packages/*` after the headers
+are in place. Check public RPM and metadata responses after the invalidation completes.
+Clients or intermediate proxies that already cached immutable responses may need their
+caches cleared.
+
 ## Recovery
 
-- **Bad metadata published.** The bucket is versioned, so the previous
-  `repomd.xml`, `InRelease` or `Release.gpg` is still there. Restore the
-  prior version of the metadata *and* its signature together, then let the
-  short metadata age expire. Superseded versions are kept for
-  `NoncurrentVersionExpirationDays` (30 by default).
-- **Clients cached something wrong.** Metadata and keys carry
-  `max-age=<metadata_max_age>`, so caches drop them on their own; packages are
-  immutable and never need recalling. A CloudFront invalidation is only a way to
-  make that happen sooner.
+- **Bad metadata published.** The next poll retries interrupted work that was never recorded.
+  If published metadata disagrees with recorded state, use the
+  [state recovery procedure](../docs/design/state.md). Use retained object versions for
+  investigation. An isolated metadata restore can leave the package index inconsistent with
+  the recorded state and the packages on disk.
+- **Emergency package withdrawal.** Run the distributor's prune workflow first. Invalidate the
+  affected package URLs and index paths through CloudFront if they must stop serving before the
+  cache expires. Copies already downloaded by clients remain outside CloudFront's control.
 - **Stack deleted.** The bucket is `Retain`, so the archive survives. The
   distribution and the role do not; redeploying makes new ones, and the new
   distribution's domain means the DNS record and the role ARN both have to be
   re-pointed.
-
-## Divergence from the deployment doc
-
-[Deployment](../docs/operations/deployment.md) says objects are publicly
-readable, which is what a bucket served directly has to be. This stack puts
-CloudFront in front, so the bucket stays private and only the distribution can
-read it; clients reach the same objects through the domain. Nothing in the
-distributor's own path changes, since it reads and writes with credentials
-through the S3 API.
