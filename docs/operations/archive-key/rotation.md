@@ -36,8 +36,7 @@ sequenceDiagram
    failed or timed-out run just needs running again.
 5. **Verify through the public repository.** Allow the metadata TTL to elapse or invalidate
    the affected metadata and key paths. Check that DNF refreshes its metadata and downloads
-   an existing RPM with the new signature and the expected checksum. If RPMs were previously
-   served as immutable, follow the [cache migration](../../../infrastructure/README.md#cache-migration).
+   an existing RPM with the new signature and the expected checksum.
 6. **Delete `keys/archive-previous.asc`** after verification. The keyring is rebuilt without
    the old key.
 

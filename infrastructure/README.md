@@ -301,17 +301,6 @@ Environment and redeploying with
 `GitHubSubjectClaim=environment:<name>` narrows that to jobs that cleared the
 environment's reviewers.
 
-## Cache migration
-
-Before relying on RPM revalidation on an archive that previously served RPMs as immutable,
-ensure existing `rpm/packages/` objects carry `public,max-age=0,must-revalidate`. A rekey
-updates the headers on the RPMs it rewrites. Verify the headers for RPMs the run skips and
-update any that still carry the old header, preserving bytes and other object metadata.
-Use the deployer or an authorized operator to invalidate `/rpm/packages/*` after the headers
-are in place. Check public RPM and metadata responses after the invalidation completes.
-Clients or intermediate proxies that already cached immutable responses may need their
-caches cleared.
-
 ## Recovery
 
 - **Bad metadata published.** The next poll retries interrupted work that was never recorded.
