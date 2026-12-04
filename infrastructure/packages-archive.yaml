@@ -1,0 +1,490 @@
+# SPDX-FileCopyrightText: © 2026 OpenCHAMI a Series of LF Projects, LLC
+# SPDX-License-Identifier: MIT
+---
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: >-
+  Production hosting for the OpenCHAMI package archive: the S3 bucket the
+  distributor publishes into, a CloudFront distribution that serves it over
+  HTTPS on a custom domain, and the GitHub OIDC role the distributor's
+  workflows assume. See infrastructure/README.md and docs/operations/deployment.md.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: {default: Archive}
+        Parameters: [BucketName, MetadataMaxAgeSeconds]
+      - Label: {default: Domain and CDN}
+        Parameters:
+          - DomainName
+          - HostedZoneId
+          - CertificateArn
+          - PriceClass
+          - CloudFrontLogBucketDomainName
+      - Label: {default: Publisher identity}
+        Parameters:
+          - PermissionsBoundaryArn
+          - GitHubOwner
+          - GitHubRepositoryName
+          - GitHubSubjectClaim
+          - CreateOidcProvider
+          - ExistingOidcProviderArn
+          - CreateFallbackIamUser
+    ParameterLabels:
+      BucketName: {default: Bucket name}
+      DomainName: {default: Public hostname}
+      HostedZoneId: {default: Route 53 hosted zone ID}
+
+Parameters:
+  BucketName:
+    Type: String
+    Default: openchami-packages
+    AllowedPattern: '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$'
+    Description: >-
+      Archive bucket name. Must match target.s3.bucket in config/distributor.yaml.
+      Created in this stack's region, which must match target.s3.region.
+
+  MetadataMaxAgeSeconds:
+    Type: Number
+    Default: 300
+    MinValue: 60
+    MaxValue: 86400
+    Description: >-
+      Must match target.s3.metadata_max_age. Used only as the CloudFront fallback
+      TTL; the distributor sets Cache-Control on every object and CloudFront
+      honors it, so no invalidation is needed on publish.
+
+  DomainName:
+    Type: String
+    Default: packages.openchami.org
+    Description: >-
+      Public hostname clients fetch from. Leave empty to serve on the generated
+      CloudFront domain only.
+
+  HostedZoneId:
+    Type: String
+    Default: ''
+    Description: >-
+      Route 53 zone for DomainName, in THIS account. When set, the stack
+      requests and validates the certificate and creates the alias records.
+      Leave empty if the zone lives elsewhere and pass CertificateArn instead.
+
+  CertificateArn:
+    Type: String
+    Default: ''
+    Description: >-
+      Existing ACM certificate for DomainName, in us-east-1 (CloudFront only
+      accepts us-east-1). Required when HostedZoneId is empty and a custom
+      domain is wanted.
+
+  PriceClass:
+    Type: String
+    Default: PriceClass_100
+    AllowedValues: [PriceClass_100, PriceClass_200, PriceClass_All]
+    Description: >-
+      PriceClass_100 is North America, Europe and Israel. Widen it if partners
+      outside those regions see slow installs.
+
+  CloudFrontLogBucketDomainName:
+    Type: String
+    Default: ''
+    Description: >-
+      Optional existing log bucket, as its full domain name, e.g.
+      my-logs.s3.amazonaws.com. It must have ACLs enabled for CloudFront
+      logging. Leave empty for no access logs.
+
+  GitHubOwner:
+    Type: String
+    Default: OpenCHAMI
+    Description: Organization owning the publishing repository.
+
+  GitHubRepositoryName:
+    Type: String
+    Default: distributor
+    Description: Repository whose workflows may assume the publisher role.
+
+  GitHubSubjectClaim:
+    Type: String
+    Default: 'ref:refs/heads/main'
+    Description: >-
+      Subject claim suffix the role trusts, after repo:<owner>/<repo>:. The
+      default admits only workflows running on main, which is where poll.yml
+      runs. Use environment:<name> once publishing moves behind a protected
+      GitHub Environment. A bare * admits any ref, including pull requests.
+
+  CreateOidcProvider:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: >-
+      Create the GitHub OIDC provider. An account may hold only one, so set
+      this to false and pass ExistingOidcProviderArn if it already exists.
+
+  ExistingOidcProviderArn:
+    Type: String
+    Default: ''
+    Description: ARN of the existing GitHub OIDC provider, when not creating one.
+
+  PermissionsBoundaryArn:
+    Type: String
+    Default: ''
+    Description: >-
+      Boundary attached to the publisher role and user. Required when deploying
+      as the deployer role from deployer-role.yaml, which may only create
+      principals that carry it; optional when deploying as an administrator.
+
+  CreateFallbackIamUser:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: >-
+      Create an IAM user with the same archive permissions, for the
+      AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY path the distributor's
+      workflows use today. No access key is created here; make one out of band
+      so the secret never lands in CloudFormation state.
+
+Conditions:
+  HasCustomDomain: !Not [!Equals [!Ref DomainName, '']]
+  HasHostedZone: !Not [!Equals [!Ref HostedZoneId, '']]
+  HasSuppliedCertificate: !Not [!Equals [!Ref CertificateArn, '']]
+  # A certificate is requested here only when the zone is in this account, so
+  # CloudFormation can write the validation records itself.
+  ShouldCreateCertificate: !And
+    - !Condition HasCustomDomain
+    - !Condition HasHostedZone
+    - !Not [!Condition HasSuppliedCertificate]
+  # An alias needs a certificate, so a hostname with neither a zone nor a
+  # supplied certificate falls back to the generated CloudFront domain.
+  ShouldUseCustomDomain: !And
+    - !Condition HasCustomDomain
+    - !Or [!Condition HasHostedZone, !Condition HasSuppliedCertificate]
+  ShouldCreateDnsRecords: !And
+    - !Condition HasCustomDomain
+    - !Condition HasHostedZone
+  ShouldCreateOidcProvider: !Equals [!Ref CreateOidcProvider, 'true']
+  ShouldCreateFallbackIamUser: !Equals [!Ref CreateFallbackIamUser, 'true']
+  HasLogBucket: !Not [!Equals [!Ref CloudFrontLogBucketDomainName, '']]
+  HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, '']]
+
+Resources:
+  # The archive itself. Retained on stack delete: the packages clients have
+  # already installed must stay fetchable, and republishing them would change
+  # nothing but their mtime.
+  ArchiveBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref BucketName
+      # Reads come through CloudFront's origin access control, so nothing in
+      # the bucket is publicly reachable by its S3 URL.
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: abort-incomplete-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      Tags:
+        - {Key: application, Value: openchami-distributor}
+        - {Key: purpose, Value: package-archive}
+
+  ArchiveBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ArchiveBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowCloudFrontRead
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub '${ArchiveBucket.Arn}/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub
+                  - 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Id}'
+                  - {Id: !Ref ArchiveDistribution}
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt ArchiveBucket.Arn
+              - !Sub '${ArchiveBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  ArchiveOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${AWS::StackName}-archive-oac'
+        Description: Lets only this distribution read the archive bucket.
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  # The distributor requires revalidation for RPMs, caches metadata and keys for
+  # metadata_max_age, and caches immutable DEBs for a year. A zero MinTTL and a
+  # one-year MaxTTL let CloudFront honor those headers.
+  ArchiveCachePolicy:
+    Type: AWS::CloudFront::CachePolicy
+    Properties:
+      CachePolicyConfig:
+        Name: !Sub '${AWS::StackName}-archive-cache'
+        Comment: Honors the origin's Cache-Control; no cookies, headers or query strings.
+        MinTTL: 0
+        DefaultTTL: !Ref MetadataMaxAgeSeconds
+        MaxTTL: 31536000
+        ParametersInCacheKeyAndForwardedToOrigin:
+          EnableAcceptEncodingGzip: true
+          EnableAcceptEncodingBrotli: true
+          CookiesConfig: {CookieBehavior: none}
+          HeadersConfig: {HeaderBehavior: none}
+          QueryStringsConfig: {QueryStringBehavior: none}
+
+  ArchiveCertificate:
+    Type: AWS::CertificateManager::Certificate
+    Condition: ShouldCreateCertificate
+    Properties:
+      DomainName: !Ref DomainName
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Ref DomainName
+          HostedZoneId: !Ref HostedZoneId
+      Tags:
+        - {Key: application, Value: openchami-distributor}
+
+  ArchiveDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub 'OpenCHAMI package archive (${BucketName})'
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: !Ref PriceClass
+        Aliases: !If [ShouldUseCustomDomain, [!Ref DomainName], !Ref 'AWS::NoValue']
+        ViewerCertificate: !If
+          - ShouldUseCustomDomain
+          - AcmCertificateArn: !If
+              - ShouldCreateCertificate
+              - !Ref ArchiveCertificate
+              - !Ref CertificateArn
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - CloudFrontDefaultCertificate: true
+        Origins:
+          - Id: archive-bucket
+            DomainName: !GetAtt ArchiveBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt ArchiveOriginAccessControl.Id
+            # Required, and required to be empty, when using an access control.
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+        DefaultCacheBehavior:
+          TargetOriginId: archive-bucket
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          CachePolicyId: !Ref ArchiveCachePolicy
+        Logging: !If
+          - HasLogBucket
+          - Bucket: !Ref CloudFrontLogBucketDomainName
+            Prefix: !Sub '${AWS::StackName}/'
+            IncludeCookies: false
+          - !Ref 'AWS::NoValue'
+
+  ArchiveDnsRecords:
+    Type: AWS::Route53::RecordSetGroup
+    Condition: ShouldCreateDnsRecords
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      RecordSets:
+        - Name: !Ref DomainName
+          Type: A
+          AliasTarget:
+            DNSName: !GetAtt ArchiveDistribution.DomainName
+            # The fixed zone ID every CloudFront distribution is aliased through.
+            HostedZoneId: Z2FDTNDATAQYW2
+            EvaluateTargetHealth: false
+        - Name: !Ref DomainName
+          Type: AAAA
+          AliasTarget:
+            DNSName: !GetAtt ArchiveDistribution.DomainName
+            HostedZoneId: Z2FDTNDATAQYW2
+            EvaluateTargetHealth: false
+
+  PublisherOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: ShouldCreateOidcProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+      ThumbprintList:
+        - 6938fd4d98bab03faadb97b34396831e3780aea1
+        - 1c58a3a8518e8759bf075b76b750d4f2df264fcd
+      Tags:
+        - {Key: application, Value: openchami-distributor}
+
+  # Exactly what docs/operations/deployment.md lists and nothing else.
+  # s3:ListBucket is load-bearing, not convenience: without it S3 answers a
+  # missing object with 403 rather than 404, and publish fails instead of
+  # starting a repository's metadata fresh. s3:DeleteObject is needed by prune,
+  # retention and rekey. No cloudfront:CreateInvalidation: the cache policy
+  # honors the origin's Cache-Control, so metadata expires on its own.
+  ArchiveWritePolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub '${AWS::StackName}-archive-write'
+      Description: Read, write and delete within the OpenCHAMI package archive bucket.
+      Roles: [!Ref PublisherRole]
+      Users: !If
+        - ShouldCreateFallbackIamUser
+        - [!Ref PublisherUser]
+        - !Ref 'AWS::NoValue'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: ListAndLocateArchive
+            Effect: Allow
+            Action:
+              - s3:ListBucket
+              - s3:GetBucketLocation
+            Resource: !GetAtt ArchiveBucket.Arn
+          - Sid: ReadWriteArchiveObjects
+            Effect: Allow
+            Action:
+              - s3:GetObject
+              - s3:PutObject
+              - s3:DeleteObject
+            Resource: !Sub '${ArchiveBucket.Arn}/*'
+          # The two denies below are not redundant with the allows above. An
+          # allow-list only holds while this is the identity's only policy; a
+          # deny beats every allow, in any policy, forever. So even if this
+          # identity were granted administrator access by mistake, it still
+          # could not touch the website bucket, the hosted zones, or the
+          # distribution. That is what makes a key safe to hand to CI.
+          - Sid: DenyAnythingButArchivePublishing
+            Effect: Deny
+            NotAction:
+              - s3:ListBucket
+              - s3:GetBucketLocation
+              - s3:GetObject
+              - s3:PutObject
+              - s3:DeleteObject
+              - sts:GetCallerIdentity
+            Resource: '*'
+          - Sid: DenyEveryOtherBucket
+            Effect: Deny
+            Action: 's3:*'
+            NotResource:
+              - !GetAtt ArchiveBucket.Arn
+              - !Sub '${ArchiveBucket.Arn}/*'
+
+  PublisherRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${AWS::StackName}-publisher'
+      Description: !Sub >-
+        Assumed by ${GitHubOwner}/${GitHubRepositoryName} workflows to publish
+        the package archive.
+      MaxSessionDuration: 3600
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Ref PermissionsBoundaryArn
+        - !Ref 'AWS::NoValue'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - ShouldCreateOidcProvider
+                - !Ref PublisherOidcProvider
+                - !Ref ExistingOidcProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub: !Sub
+                  'repo:${GitHubOwner}/${GitHubRepositoryName}:${GitHubSubjectClaim}'
+      Tags:
+        - {Key: application, Value: openchami-distributor}
+
+  # The long-lived-credential path the distributor's workflows use today. No
+  # access key is created here, so no secret is ever readable from stack state;
+  # infrastructure/README.md has the command to mint one.
+  PublisherUser:
+    Type: AWS::IAM::User
+    Condition: ShouldCreateFallbackIamUser
+    Properties:
+      UserName: !Sub '${AWS::StackName}-publisher-fallback'
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Ref PermissionsBoundaryArn
+        - !Ref 'AWS::NoValue'
+      Tags:
+        - {Key: application, Value: openchami-distributor}
+
+Outputs:
+  BucketName:
+    Description: Value for target.s3.bucket in config/distributor.yaml.
+    Value: !Ref ArchiveBucket
+
+  BucketRegion:
+    Description: Value for target.s3.region in config/distributor.yaml.
+    Value: !Ref 'AWS::Region'
+
+  RepositoryBaseUrl:
+    Description: >-
+      Base URL for docs/using/dnf.md and docs/using/apt.md. The rpm baseurl is
+      this plus /rpm, and the apt line is this plus /deb.
+    Value: !If
+      - ShouldUseCustomDomain
+      - !Sub 'https://${DomainName}'
+      - !Sub 'https://${ArchiveDistribution.DomainName}'
+
+  DistributorTargetConfig:
+    Description: Paste into config/distributor.yaml, replacing the placeholder target.
+    Value: !Sub
+      - 'target: {s3: {bucket: ${Bucket}, region: ${AWS::Region}, metadata_max_age: ${MaxAge}}}'
+      - {Bucket: !Ref ArchiveBucket, MaxAge: !Ref MetadataMaxAgeSeconds}
+
+  DistributionId:
+    Description: CloudFront distribution serving the archive.
+    Value: !Ref ArchiveDistribution
+
+  DistributionDomainName:
+    Description: >-
+      CloudFront domain. Point DomainName at this with a CNAME when the hosted
+      zone is not in this account.
+    Value: !GetAtt ArchiveDistribution.DomainName
+
+  PublisherRoleArn:
+    Description: >-
+      Role the distributor's workflows assume. Set it as the AWS_ROLE_ARN
+      repository variable; see infrastructure/README.md for the workflow change.
+    Value: !GetAtt PublisherRole.Arn
+
+  PublisherUserName:
+    Condition: ShouldCreateFallbackIamUser
+    Description: Fallback IAM user. Mint its access key out of band.
+    Value: !Ref PublisherUser

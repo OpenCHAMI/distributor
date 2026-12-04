@@ -1,0 +1,317 @@
+# SPDX-FileCopyrightText: © 2026 OpenCHAMI a Series of LF Projects, LLC
+# SPDX-License-Identifier: MIT
+---
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: >-
+  The identity that manages the package archive: a role trusted maintainers
+  assume to deploy packages-archive.yaml, scoped to that stack's resources, plus
+  the permissions boundary that keeps the role it creates from being widened.
+  Deploy this once, with an administrator, before packages-archive.yaml.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: {default: Who may deploy}
+        Parameters:
+          - TrustedPrincipalArns
+          - TrustedPrincipalArnPattern
+          - RequireMultiFactorAuth
+          - MaxSessionDurationSeconds
+      - Label: {default: What they may touch}
+        Parameters: [ResourceNamePrefix, OrgHostedZoneId, DevHostedZoneId]
+
+Parameters:
+  TrustedPrincipalArns:
+    Type: CommaDelimitedList
+    Description: >-
+      IAM principals allowed to assume the deployer role, e.g.
+      arn:aws:iam::<account>:user/alovelltroy or an SSO permission-set role ARN.
+      Use the identity you sign in to the console with, not an access key.
+      With IAM Identity Center, whose role names carry a provisioning hash that
+      changes when a permission set is re-provisioned, set this to the account
+      root (arn:aws:iam::<account>:root) and narrow it with
+      TrustedPrincipalArnPattern instead of naming the role.
+
+  TrustedPrincipalArnPattern:
+    Type: String
+    Default: ''
+    Description: >-
+      Optional further condition on who may assume the role, matched against
+      aws:PrincipalArn. Needed when TrustedPrincipalArns is the account root,
+      which on its own lets any principal in the account that its own policy
+      permits assume the role. For Identity Center, something like
+      arn:aws:iam::<account>:role/aws-reserved/sso.amazonaws.com/*Administrator*
+
+  RequireMultiFactorAuth:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: >-
+      Require MFA to assume the role. Leave it on for human maintainers. Turn it
+      off only if the role has to be assumed by automation, which cannot present MFA.
+
+  MaxSessionDurationSeconds:
+    Type: Number
+    Default: 3600
+    MinValue: 3600
+    MaxValue: 43200
+    Description: How long an assumed session lasts.
+
+  ResourceNamePrefix:
+    Type: String
+    Default: openchami-packages
+    AllowedPattern: '^[a-z][a-z0-9-]{2,40}$'
+    Description: >-
+      The role may only touch stacks, buckets and IAM names starting with this.
+      It must match the stack names and BucketName given to packages-archive.yaml,
+      so keep it broad enough to cover every environment, e.g. openchami-packages
+      covers openchami-packages and openchami-packages-sandbox.
+
+  OrgHostedZoneId:
+    Type: String
+    Default: ''
+    Description: >-
+      Route 53 zone ID for openchami.org, if the role should write records there.
+      A bare ID, e.g. Z1234567890ABC. Leave empty to grant nothing in that zone.
+
+  DevHostedZoneId:
+    Type: String
+    Default: ''
+    Description: >-
+      Route 53 zone ID for openchami.dev, if the role should write records there.
+      Leave empty to grant nothing in that zone.
+
+Conditions:
+  ShouldRequireMultiFactorAuth: !Equals [!Ref RequireMultiFactorAuth, 'true']
+  HasOrgHostedZone: !Not [!Equals [!Ref OrgHostedZoneId, '']]
+  HasDevHostedZone: !Not [!Equals [!Ref DevHostedZoneId, '']]
+  HasPrincipalArnPattern: !Not [!Equals [!Ref TrustedPrincipalArnPattern, '']]
+  HasAnyHostedZone: !Or [!Condition HasOrgHostedZone, !Condition HasDevHostedZone]
+
+Resources:
+  # Attached to every role the deployer creates. Without it the deployer could
+  # create a role with more rights than itself and assume it, which would make
+  # the scoping below decorative.
+  PublisherBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub '${ResourceNamePrefix}-publisher-boundary'
+      Description: Caps what any role the deployer creates can ever do.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: ArchiveObjectAccessOnly
+            Effect: Allow
+            Action:
+              - s3:ListBucket
+              - s3:GetBucketLocation
+              - s3:GetObject
+              - s3:PutObject
+              - s3:DeleteObject
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:s3:::${ResourceNamePrefix}*'
+              - !Sub 'arn:${AWS::Partition}:s3:::${ResourceNamePrefix}*/*'
+
+  DeployerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub '${ResourceNamePrefix}-deployer'
+      Description: Deploys and tears down the package archive stack, and nothing else.
+      Roles: [!Ref DeployerRole]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: ManageOwnStacks
+            Effect: Allow
+            Action: ['cloudformation:*']
+            Resource:
+              - !Sub
+                - 'arn:${AWS::Partition}:cloudformation:*:${Account}:stack/${ResourceNamePrefix}*/*'
+                - {Account: !Ref 'AWS::AccountId'}
+          - Sid: ReadStacksAndValidateTemplates
+            Effect: Allow
+            Action:
+              - cloudformation:ValidateTemplate
+              - cloudformation:DescribeStacks
+              - cloudformation:ListStacks
+              - cloudformation:DescribeStackEvents
+            Resource: '*'
+          - Sid: ManageArchiveBuckets
+            Effect: Allow
+            Action:
+              - s3:CreateBucket
+              - s3:DeleteBucket
+              - s3:DeleteBucketPolicy
+              - s3:GetBucket*
+              - s3:GetEncryptionConfiguration
+              - s3:GetLifecycleConfiguration
+              - s3:ListBucket
+              - s3:PutBucketPolicy
+              - s3:PutBucketPublicAccessBlock
+              - s3:PutBucketOwnershipControls
+              - s3:PutBucketTagging
+              - s3:PutEncryptionConfiguration
+              - s3:PutLifecycleConfiguration
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:s3:::${ResourceNamePrefix}*'
+          # CloudFront's create actions take no resource, so these cannot be
+          # narrowed by ARN. The distribution, cache policy and access control
+          # this grants are the only ones the archive stack makes.
+          - Sid: ManageCloudFront
+            Effect: Allow
+            Action:
+              - cloudfront:CreateCachePolicy
+              - cloudfront:CreateDistribution
+              - cloudfront:CreateOriginAccessControl
+              - cloudfront:DeleteCachePolicy
+              - cloudfront:DeleteDistribution
+              - cloudfront:DeleteOriginAccessControl
+              - cloudfront:Get*
+              - cloudfront:List*
+              - cloudfront:TagResource
+              - cloudfront:UntagResource
+              - cloudfront:UpdateCachePolicy
+              - cloudfront:UpdateDistribution
+              - cloudfront:UpdateOriginAccessControl
+              - cloudfront:CreateInvalidation
+            Resource: '*'
+          # RequestCertificate takes no resource either.
+          - Sid: ManageCertificates
+            Effect: Allow
+            Action:
+              - acm:AddTagsToCertificate
+              - acm:DeleteCertificate
+              - acm:DescribeCertificate
+              - acm:ListCertificates
+              - acm:ListTagsForCertificate
+              - acm:RequestCertificate
+            Resource: '*'
+          - !If
+            - HasAnyHostedZone
+            - Sid: WriteRecordsInNamedZones
+              Effect: Allow
+              Action:
+                - route53:ChangeResourceRecordSets
+                - route53:GetHostedZone
+                - route53:ListResourceRecordSets
+              Resource:
+                - !If
+                  - HasOrgHostedZone
+                  - !Sub 'arn:${AWS::Partition}:route53:::hostedzone/${OrgHostedZoneId}'
+                  - !Ref 'AWS::NoValue'
+                - !If
+                  - HasDevHostedZone
+                  - !Sub 'arn:${AWS::Partition}:route53:::hostedzone/${DevHostedZoneId}'
+                  - !Ref 'AWS::NoValue'
+            - !Ref 'AWS::NoValue'
+          - Sid: ReadZonesAndChanges
+            Effect: Allow
+            Action:
+              - route53:GetChange
+              - route53:ListHostedZones
+              - route53:ListHostedZonesByName
+            Resource: '*'
+          # Every created role must carry the boundary, so the deployer cannot
+          # mint itself something more powerful.
+          - Sid: CreateBoundedPrincipalsOnly
+            Effect: Allow
+            Action:
+              - iam:CreateRole
+              - iam:CreateUser
+              - iam:PutRolePermissionsBoundary
+              - iam:PutUserPermissionsBoundary
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ResourceNamePrefix}*'
+              - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:user/${ResourceNamePrefix}*'
+            Condition:
+              StringEquals:
+                iam:PermissionsBoundary: !Ref PublisherBoundary
+          - Sid: ManageOwnIamResources
+            Effect: Allow
+            Action:
+              - iam:AttachRolePolicy
+              - iam:AttachUserPolicy
+              - iam:DeleteRole
+              - iam:DeleteUser
+              - iam:DetachRolePolicy
+              - iam:DetachUserPolicy
+              - iam:Get*
+              - iam:List*
+              - iam:TagRole
+              - iam:TagUser
+              - iam:UntagRole
+              - iam:UntagUser
+              - iam:UpdateAssumeRolePolicy
+              - iam:UpdateRole
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ResourceNamePrefix}*'
+              - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:user/${ResourceNamePrefix}*'
+          - Sid: ManageOwnManagedPolicies
+            Effect: Allow
+            Action:
+              - iam:CreatePolicy
+              - iam:CreatePolicyVersion
+              - iam:DeletePolicy
+              - iam:DeletePolicyVersion
+              - iam:SetDefaultPolicyVersion
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${ResourceNamePrefix}*'
+          # Only the GitHub issuer, so no other identity provider can be added.
+          - Sid: ManageGitHubOidcProvider
+            Effect: Allow
+            Action:
+              - iam:CreateOpenIDConnectProvider
+              - iam:DeleteOpenIDConnectProvider
+              - iam:TagOpenIDConnectProvider
+              - iam:UpdateOpenIDConnectProviderThumbprint
+            Resource:
+              - !Sub
+                - 'arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/${Issuer}'
+                - {Issuer: token.actions.githubusercontent.com}
+          - Sid: DenyBoundaryTampering
+            Effect: Deny
+            Action:
+              - iam:DeletePolicy
+              - iam:CreatePolicyVersion
+              - iam:DeletePolicyVersion
+              - iam:SetDefaultPolicyVersion
+            Resource: !Ref PublisherBoundary
+
+  DeployerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${ResourceNamePrefix}-deployer'
+      Description: Deploys the OpenCHAMI package archive stack.
+      MaxSessionDuration: !Ref MaxSessionDurationSeconds
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref TrustedPrincipalArns
+            Action: sts:AssumeRole
+            Condition: !If
+              - ShouldRequireMultiFactorAuth
+              - Bool: {aws:MultiFactorAuthPresent: 'true'}
+                StringLike: !If
+                  - HasPrincipalArnPattern
+                  - {aws:PrincipalArn: !Ref TrustedPrincipalArnPattern}
+                  - !Ref 'AWS::NoValue'
+              - !If
+                - HasPrincipalArnPattern
+                - StringLike: {aws:PrincipalArn: !Ref TrustedPrincipalArnPattern}
+                - !Ref 'AWS::NoValue'
+      Tags:
+        - {Key: application, Value: openchami-distributor}
+
+Outputs:
+  DeployerRoleArn:
+    Description: Assume this to deploy packages-archive.yaml.
+    Value: !GetAtt DeployerRole.Arn
+
+  PermissionsBoundaryArn:
+    Description: >-
+      Pass as PermissionsBoundaryArn to packages-archive.yaml. Required when
+      deploying as the deployer role; optional when deploying as an administrator.
+    Value: !Ref PublisherBoundary

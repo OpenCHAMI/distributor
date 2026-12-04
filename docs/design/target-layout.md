@@ -22,7 +22,8 @@ keys/archive.asc                (and the other files in keys/ during a rotation)
 - `Packages` exists for each deb architecture but `all`; architecture-independent packages are
   listed in every one.
 - Metadata uses relative paths, so the bucket works behind any domain.
-- Packages are immutable (cached for a year); metadata and keys change, so they're cached for
-  `metadata_max_age` ([deployment](../operations/deployment.md)).
+- DEBs are immutable and cached for a year. RPMs revalidate on every request because archive
+  key rotation re-signs them in place. Metadata and keys are cached for `metadata_max_age`
+  ([deployment](../operations/deployment.md)).
 
 [Back to Design](README.md)
