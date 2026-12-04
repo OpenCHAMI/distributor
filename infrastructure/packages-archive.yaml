@@ -13,7 +13,7 @@ Metadata:
   AWS::CloudFormation::Interface:
     ParameterGroups:
       - Label: {default: Archive}
-        Parameters: [BucketName, MetadataMaxAgeSeconds, NoncurrentVersionExpirationDays]
+        Parameters: [BucketName, MetadataMaxAgeSeconds]
       - Label: {default: Domain and CDN}
         Parameters:
           - DomainName
@@ -53,14 +53,6 @@ Parameters:
       Must match target.s3.metadata_max_age. Used only as the CloudFront fallback
       TTL; the distributor sets Cache-Control on every object and CloudFront
       honors it, so no invalidation is needed on publish.
-
-  NoncurrentVersionExpirationDays:
-    Type: Number
-    Default: 30
-    MinValue: 1
-    MaxValue: 365
-    Description: >-
-      How long superseded object versions are retained for investigation.
 
   DomainName:
     Type: String
@@ -199,19 +191,12 @@ Resources:
           - BucketKeyEnabled: true
             ServerSideEncryptionByDefault:
               SSEAlgorithm: AES256
-      # Retain object history for investigation. Recovery follows distributor state.
-      VersioningConfiguration:
-        Status: Enabled
       LifecycleConfiguration:
         Rules:
           - Id: abort-incomplete-uploads
             Status: Enabled
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 7
-          - Id: expire-superseded-versions
-            Status: Enabled
-            NoncurrentVersionExpiration:
-              NoncurrentDays: !Ref NoncurrentVersionExpirationDays
       Tags:
         - {Key: application, Value: openchami-distributor}
         - {Key: purpose, Value: package-archive}

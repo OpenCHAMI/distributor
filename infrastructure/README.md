@@ -28,7 +28,7 @@ publish / prune / rekey  --(assume role via OIDC)-->  S3 bucket
 
 | Resource | Why |
 |---|---|
-| S3 bucket | The [target layout](../docs/design/target-layout.md). Versioned, encrypted, private. Retained if the stack is deleted. |
+| S3 bucket | The [target layout](../docs/design/target-layout.md). Encrypted and private. Retained if the stack is deleted. |
 | Bucket policy | Read access for this distribution only, and a blanket deny on plaintext requests. |
 | Origin access control | Lets the distribution read the bucket without the bucket being public. |
 | Cache policy | `MinTTL` 0 and `MaxTTL` a year, so the origin's `Cache-Control` decides every object's lifetime. |
@@ -316,9 +316,7 @@ caches cleared.
 
 - **Bad metadata published.** The next poll retries interrupted work that was never recorded.
   If published metadata disagrees with recorded state, use the
-  [state recovery procedure](../docs/design/state.md). Use retained object versions for
-  investigation. An isolated metadata restore can leave the package index inconsistent with
-  the recorded state and the packages on disk.
+  [state recovery procedure](../docs/design/state.md).
 - **Emergency package withdrawal.** Run the distributor's prune workflow first. Invalidate the
   affected package URLs and index paths through CloudFront if they must stop serving before the
   cache expires. Copies already downloaded by clients remain outside CloudFront's control.
