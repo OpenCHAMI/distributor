@@ -27,7 +27,7 @@ source "$(dirname "$0")/lib/target.sh"
 # Arguments:
 #   <rpm|deb>
 # Outputs:
-#   [{release, repo, format, name, filename, fingerprint}] as JSON on stdout.
+#   [{release, repo, format, name, filename, signed_with, fingerprint}] as JSON on stdout.
 ################################################################################
 published_packages_with_denied_key() {
   state__json | base__jq -c --argjson cfg "$(config__get .repos)" --arg fmt "$1" \
@@ -74,11 +74,12 @@ write_prune_delta() {
 #   The paths on stdout, one per line.
 ################################################################################
 published_package_paths() {
-  local fmt="$1" name filename
-  while IFS=$'\t' read -r name filename; do
-    package__target_path "${fmt}" "${name}" "${filename}"
+  local fmt="$1" name filename signed_with
+  while IFS=$'\t' read -r name filename signed_with; do
+    package__target_path "${fmt}" "${name}" "${filename}" "${signed_with}"
   done < <(state__json | base__jq -r --arg fmt "${fmt}" 'import "state" as state;
-    state::published_packages[] | select(.format == $fmt) | [.name, .filename] | @tsv')
+    state::published_packages[] | select(.format == $fmt)
+    | [.name, .filename, .signed_with // ""] | @tsv')
 }
 
 ################################################################################
@@ -100,11 +101,11 @@ orphan_package_paths() {
 #   <rpm|deb> <remove (JSON)> [orphan path]...
 ################################################################################
 delete_package_files() {
-  local fmt="$1" remove="$2" name filename f
+  local fmt="$1" remove="$2" name filename signed_with f
   shift 2
-  while IFS=$'\t' read -r name filename; do
-    target__file_delete "$(package__target_path "${fmt}" "${name}" "${filename}")"
-  done < <(jq -r '.[] | [.name, .filename] | @tsv' <<< "${remove}")
+  while IFS=$'\t' read -r name filename signed_with; do
+    target__file_delete "$(package__target_path "${fmt}" "${name}" "${filename}" "${signed_with}")"
+  done < <(jq -r '.[] | [.name, .filename, .signed_with // ""] | @tsv' <<< "${remove}")
   for f in "$@"; do target__file_delete "${f}"; done
 }
 

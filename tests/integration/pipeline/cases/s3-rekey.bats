@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT
 
 # After a key switch (rotation step 3), the rekey workflow re-signs every published rpm and the
-# repository metadata with the new key, records it as signed_with, and publishes its public key.
+# repository metadata with the new key, records it as signed_with, moves the rpm to the new key's
+# path (so caches never serve its old bytes), and publishes its public key.
 
 setup() {
   source "${BATS_TEST_DIRNAME}/../../lib/harness.sh"
@@ -20,13 +21,14 @@ rpms_signed_with() {
 }
 
 @test "rekey re-signs the bucket with the new archive key" {
-  local role=fixture repo old new tmp rpm_key
+  local role=fixture repo old new tmp old_rpm new_rpm
   repo="$(settings__get ".repos.${role}.remote")"
   old="$(keys__fingerprint archive)"
   tmp="$(mktemp -d)"
   crafted__release_create "${role}" v1.0.0 "$(suite__repo_name "${repo}") 1.0.0"
   poll__run > /dev/null
   wait__check "v1.0.0: rpm signed with the old key" rpms_signed_with "${repo}@v1.0.0" "${old}"
+  old_rpm="$(s3__release_keys "${repo}" v1.0.0 | grep '^rpm/')"
   new="$(keys__archive_generate 60d)"
   keys__archive_secret_set "${new}"
   workflow__run rekey.yml > /dev/null
@@ -34,10 +36,10 @@ rpms_signed_with() {
   s3__get rpm/repodata/repomd.xml "${tmp}/repomd.xml"
   s3__get rpm/repodata/repomd.xml.asc "${tmp}/repomd.xml.asc"
   s3__get deb/dists/stable/InRelease "${tmp}/InRelease"
-  rpm_key="$(s3__release_keys "${repo}" v1.0.0 | grep '^rpm/')"
-  wait__check "re-signed RPM revalidates on every request" s3__has_cache_control "${rpm_key}" \
-    'public,max-age=0,must-revalidate'
-  s3__get "${rpm_key}" "${tmp}/package.rpm"
+  new_rpm="$(s3__release_keys "${repo}" v1.0.0 | grep '^rpm/')"
+  [[ "${new_rpm}" == "rpm/packages/${new}/${old_rpm##*/}" ]]
+  wait__check "${old_rpm}: gone" s3__is_gone "${old_rpm}"
+  s3__get "${new_rpm}" "${tmp}/package.rpm"
   s3__get keys/archive.asc "${tmp}/archive.asc"
   wait__check "repomd.xml signed by the new key" \
     keys__is_signed_by "${new}" "${tmp}/repomd.xml.asc" "${tmp}/repomd.xml"

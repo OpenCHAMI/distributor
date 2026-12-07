@@ -18,20 +18,18 @@ flowchart LR
 
 - One [S3](https://aws.amazon.com/s3/) (or S3-compatible) bucket, holding the
   [target layout](../design/target-layout.md).
-- With CloudFront, keep the bucket private and grant read access through the distribution's
-  origin access control. See [the production stack](../../infrastructure/README.md).
-- Uploads set `Cache-Control` per object:
-  - RPMs use `public,max-age=0,must-revalidate` because `rekey` replaces signed bytes in place.
-  - DEBs use `public,max-age=31536000,immutable`.
-  - Metadata and keys use `public,max-age=<metadata_max_age>,must-revalidate`.
+- Objects publicly readable; listing not public.
+- Uploads set `Cache-Control` per object, since S3 has no bucket-wide default: packages
+  `public,max-age=31536000,immutable` (a version never changes), metadata and keys
+  `public,max-age=<metadata_max_age>,must-revalidate`.
 
 ## CDN and domains
 
 - A CDN in front of the bucket (e.g. CloudFront) gives HTTPS on a custom domain, which S3
   website endpoints don't.
-- Honor the per-object cache headers with a minimum TTL of zero. Routine publishes let
-  metadata expire on its own. For emergency withdrawal, an operator can invalidate the
-  affected package and index paths at the CDN after pruning. Client caches may retain copies.
+- It must honor the bucket's `Cache-Control`: metadata (`rpm/repodata/`, `deb/dists/`, `keys/`)
+  for at most `metadata_max_age`, packages (`rpm/packages/`, `deb/pool/`) indefinitely. No
+  invalidation is needed; metadata expires on its own.
 - Repository metadata uses relative paths, so the domain appears only in client setup
   ([using](../using/README.md)).
 

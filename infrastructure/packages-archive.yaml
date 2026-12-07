@@ -240,9 +240,12 @@ Resources:
         SigningBehavior: always
         SigningProtocol: sigv4
 
-  # The distributor requires revalidation for RPMs, caches metadata and keys for
-  # metadata_max_age, and caches immutable DEBs for a year. A zero MinTTL and a
-  # one-year MaxTTL let CloudFront honor those headers.
+  # The distributor sets Cache-Control on every upload: packages
+  # public,max-age=31536000,immutable and metadata and keys
+  # public,max-age=<metadata_max_age>,must-revalidate. MinTTL 0 keeps
+  # CloudFront from flooring the short metadata age upward, and MaxTTL a year
+  # lets the immutable package age through, so the origin's header decides
+  # everything and publishing needs no invalidation.
   ArchiveCachePolicy:
     Type: AWS::CloudFront::CachePolicy
     Properties:

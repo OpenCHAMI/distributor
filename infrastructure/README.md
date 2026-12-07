@@ -28,7 +28,7 @@ publish / prune / rekey  --(assume role via OIDC)-->  S3 bucket
 
 | Resource | Why |
 |---|---|
-| S3 bucket | The [target layout](../docs/design/target-layout.md). Encrypted and private. Retained if the stack is deleted. |
+| S3 bucket | The [target layout](../docs/design/target-layout.md). Encrypted, private. Retained if the stack is deleted. |
 | Bucket policy | Read access for this distribution only, and a blanket deny on plaintext requests. |
 | Origin access control | Lets the distribution read the bucket without the bucket being public. |
 | Cache policy | `MinTTL` 0 and `MaxTTL` a year, so the origin's `Cache-Control` decides every object's lifetime. |
@@ -40,9 +40,10 @@ publish / prune / rekey  --(assume role via OIDC)-->  S3 bucket
 | Publisher role | Assumed by workflows in `OpenCHAMI/distributor` running on `main`. |
 | IAM user | Optional fallback for the static-key path. Off by default, and no access key is created. |
 
-The publisher only accesses S3. Operators use the deployer role for exceptional CloudFront
-invalidations. Create the fallback access key outside CloudFormation to keep the secret out of
-stack state.
+Two things it deliberately does not create: a `cloudfront:CreateInvalidation`
+permission, because the cache policy honors the origin's `Cache-Control` and
+metadata expires on its own; and an access key, because CloudFormation would
+expose the secret in stack state.
 
 ## Who deploys it
 
@@ -303,13 +304,23 @@ environment's reviewers.
 
 ## Recovery
 
-- **Bad metadata published.** The next poll retries interrupted work that was never recorded.
-  If published metadata disagrees with recorded state, use the
-  [state recovery procedure](../docs/design/state.md).
-- **Emergency package withdrawal.** Run the distributor's prune workflow first. Invalidate the
-  affected package URLs and index paths through CloudFront if they must stop serving before the
-  cache expires. Copies already downloaded by clients remain outside CloudFront's control.
+- **Bad metadata published.** The next poll fixes an interrupted or failed
+  run. For anything worse, correct `state/state.json`, or reset it and let the
+  polls rebuild. Don't restore objects in the bucket by hand.
+- **Clients cached something wrong.** Metadata and keys carry
+  `max-age=<metadata_max_age>`, so caches drop them on their own; packages are
+  immutable and never need recalling. A CloudFront invalidation is only a way to
+  make that happen sooner.
 - **Stack deleted.** The bucket is `Retain`, so the archive survives. The
   distribution and the role do not; redeploying makes new ones, and the new
   distribution's domain means the DNS record and the role ARN both have to be
   re-pointed.
+
+## Divergence from the deployment doc
+
+[Deployment](../docs/operations/deployment.md) says objects are publicly
+readable, which is what a bucket served directly has to be. This stack puts
+CloudFront in front, so the bucket stays private and only the distribution can
+read it; clients reach the same objects through the domain. Nothing in the
+distributor's own path changes, since it reads and writes with credentials
+through the S3 API.

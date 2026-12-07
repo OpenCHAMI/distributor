@@ -45,14 +45,14 @@ admitted_packages() {
 #   <rpm|deb> <new packages (admitted_packages)> <staging dir>
 ################################################################################
 stage_packages() {
-  local fmt="$1" new="$2" dir="$3" name filename path rel dest
-  while IFS=$'\t' read -r name filename path; do
-    rel="$(package__target_path "${fmt}" "${name}" "${filename}")"
+  local fmt="$1" new="$2" dir="$3" name filename path signed_with rel dest
+  while IFS=$'\t' read -r name filename path signed_with; do
+    rel="$(package__target_path "${fmt}" "${name}" "${filename}" "${signed_with}")"
     dest="${dir}/${rel#*/}"
     mkdir -p "$(dirname "${dest}")"
     cp "${path}" "${dest}"
     if [[ "${fmt}" == rpm ]]; then keys__rpm_sign "${dest}"; fi
-  done < <(jq -r '.[] | [.name, .filename, .path] | @tsv' <<< "${new}")
+  done < <(jq -r '.[] | [.name, .filename, .path, .signed_with // ""] | @tsv' <<< "${new}")
 }
 
 ################################################################################
@@ -61,12 +61,13 @@ stage_packages() {
 #   <rpm|deb> <new packages (admitted_packages)> <staging dir>
 ################################################################################
 upload_packages() {
-  local fmt="$1" new="$2" dir="$3" name filename rel
-  jq -r '.[] | [.name, .filename] | @tsv' <<< "${new}" | while IFS=$'\t' read -r name filename; do
-    rel="$(package__target_path "${fmt}" "${name}" "${filename}")"
-    printf '%s\0%s\0' "${dir}/${rel#*/}" "${rel}"
-  done | xargs -0 -n 2 -P 8 bash -c 'source "$0"; target__file_put "$1" "$2"' \
-    "${ROOT}/scripts/lib/target.sh"
+  local fmt="$1" new="$2" dir="$3" name filename signed_with rel
+  jq -r '.[] | [.name, .filename, .signed_with // ""] | @tsv' <<< "${new}" |
+    while IFS=$'\t' read -r name filename signed_with; do
+      rel="$(package__target_path "${fmt}" "${name}" "${filename}" "${signed_with}")"
+      printf '%s\0%s\0' "${dir}/${rel#*/}" "${rel}"
+    done | xargs -0 -n 2 -P 8 bash -c 'source "$0"; target__file_put "$1" "$2"' \
+      "${ROOT}/scripts/lib/target.sh"
 }
 
 ################################################################################
@@ -106,6 +107,9 @@ main() {
   log__info "publish ${fmt}: $(jq length <<< "${new}") new"
 
   keys__archive_load
+  # rpms are signed with the archive key below, and their path on the target names it.
+  new="$(jq -c --arg fmt "${fmt}" --arg fpr "${ARCHIVE_FPR}" \
+    'map(if $fmt == "rpm" then . + {signed_with: $fpr} else . end)' <<< "${new}")"
   write_publish_delta "${fmt}" "${delta}" "${new}"
   work="$(mktemp -d)"
   # A retried publish replaces the new packages' existing entries instead of duplicating them.

@@ -36,7 +36,7 @@
 #                       AWS (optional)
 #   target.s3.metadata_max_age: seconds caches (a CDN) may keep metadata and
 #                       keys before refetching (required; e.g. 300).
-#                       RPMs revalidate on every request. DEBs are cached for a year.
+#                       Packages are always cached indefinitely.
 #
 # Credentials come from the AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY secrets;
 # the ARCHIVE_GPG_KEY secret signs. Bucket setup: docs/operations/deployment.md.

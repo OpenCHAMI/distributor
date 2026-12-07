@@ -32,13 +32,11 @@ sequenceDiagram
    secrets. In one commit, move `archive.asc` to `archive-previous.asc` and `archive-next.asc` to
    `archive.asc`. New packages are signed with the new key from then on.
 4. **Run `rekey`.** It re-signs every published rpm not yet signed with the current key, batch by
-   batch, then the rpm and apt metadata, and republishes `keys/`. Each batch is recorded, so a
-   failed or timed-out run just needs running again.
-5. **Verify through the public repository.** Allow the metadata TTL to elapse or invalidate
-   the affected metadata and key paths. Check that DNF refreshes its metadata and downloads
-   an existing RPM with the new signature and the expected checksum.
-6. **Delete `keys/archive-previous.asc`** after verification. The keyring is rebuilt without
-   the old key.
+   batch, moving each to the new key's directory and deleting the old file, then the rpm and apt
+   metadata, and republishes `keys/`. Each batch is recorded, so a failed or timed-out run just
+   needs running again.
+5. **Delete `keys/archive-previous.asc`** once `rekey` has finished. The keyring is rebuilt
+   without the old key.
 
 debs carry no signature, so for apt only `Release` is re-signed.
 

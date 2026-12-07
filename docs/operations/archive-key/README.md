@@ -34,6 +34,7 @@ run if not, e.g. midway through a switch) and that it doesn't expire within
 Packages keep the signature of the key that was current when they were published, so every key
 change has to reach everything still published. State records which key signed each rpm
 (`signed_with`), which is what lets `rekey` re-sign only what's left and resume after a failure.
+It also names the rpm's directory on the target ([target layout](../../design/target-layout.md)).
 
 - [Rotation](rotation.md): the planned yearly switch, with a grace period for clients.
 - [Compromise](compromise.md): the same switch, immediately, plus revocation.

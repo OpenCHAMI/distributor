@@ -3,7 +3,7 @@
 
 # shellcheck shell=bash
 # The publish target: the config's `target.s3` bucket. Paths are keys relative to the bucket's
-# root (e.g. rpm/packages/<file>).
+# root (e.g. rpm/packages/<fingerprint>/<file>).
 
 [[ -n "${_LIB_TARGET_SH:-}" ]] && return 0
 _LIB_TARGET_SH=1
@@ -34,8 +34,8 @@ target__aws() {
 }
 
 ################################################################################
-# A file's Cache-Control. Archive-key rotation replaces RPMs in place, so caches
-# revalidate each request. DEBs keep their bytes, and metadata and keys use a short TTL.
+# A file's Cache-Control: packages never change; metadata and keys do, so caches (a CDN)
+# refetch them after target.s3.metadata_max_age seconds.
 # Arguments:
 #   <path>
 # Outputs:
@@ -43,8 +43,7 @@ target__aws() {
 ################################################################################
 target__cache_control() {
   case "$1" in
-    rpm/packages/*) echo 'public,max-age=0,must-revalidate' ;;
-    deb/pool/*) echo 'public,max-age=31536000,immutable' ;;
+    rpm/packages/* | deb/pool/*) echo 'public,max-age=31536000,immutable' ;;
     *) echo "public,max-age=$(config__get .target.s3.metadata_max_age),must-revalidate" ;;
   esac
 }
