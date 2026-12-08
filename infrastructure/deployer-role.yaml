@@ -227,11 +227,21 @@ Resources:
             Condition:
               StringEquals:
                 iam:PermissionsBoundary: !Ref PublisherBoundary
-          - Sid: ManageOwnIamResources
+          # Only this stack's own policies, so nothing broader can be attached.
+          - Sid: AttachOwnPoliciesOnly
             Effect: Allow
             Action:
               - iam:AttachRolePolicy
               - iam:AttachUserPolicy
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ResourceNamePrefix}*'
+              - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:user/${ResourceNamePrefix}*'
+            Condition:
+              ArnLike:
+                iam:PolicyARN: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${ResourceNamePrefix}*'
+          - Sid: ManageOwnIamResources
+            Effect: Allow
+            Action:
               - iam:DeleteRole
               - iam:DeleteUser
               - iam:DetachRolePolicy
@@ -269,14 +279,29 @@ Resources:
               - !Sub
                 - 'arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/${Issuer}'
                 - {Issuer: token.actions.githubusercontent.com}
-          - Sid: DenyBoundaryTampering
+          # The deployer's own role and policy match the prefix too; without
+          # these it could widen its own rights or trust.
+          - Sid: DenyBoundaryAndOwnPolicyTampering
             Effect: Deny
             Action:
               - iam:DeletePolicy
               - iam:CreatePolicyVersion
               - iam:DeletePolicyVersion
               - iam:SetDefaultPolicyVersion
-            Resource: !Ref PublisherBoundary
+            Resource:
+              - !Ref PublisherBoundary
+              - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${ResourceNamePrefix}-deployer'
+          - Sid: DenyOwnRoleTampering
+            Effect: Deny
+            Action:
+              - iam:AttachRolePolicy
+              - iam:DeleteRole
+              - iam:DetachRolePolicy
+              - iam:TagRole
+              - iam:UntagRole
+              - iam:UpdateAssumeRolePolicy
+              - iam:UpdateRole
+            Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ResourceNamePrefix}-deployer'
 
   DeployerRole:
     Type: AWS::IAM::Role
