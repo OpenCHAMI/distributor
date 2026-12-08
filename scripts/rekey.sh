@@ -9,8 +9,9 @@
 # rpm: re-signs every published rpm whose signed_with isn't the current key, BATCH at a time,
 # then its metadata; writes <outdir>/rekey-rpm.json after each batch, so record keeps the
 # progress after a failure or timeout and a rerun resumes from state. A re-signed rpm moves to
-# the new key's path, so caches never serve its old bytes; the old file is deleted once the batch
-# is recorded. deb: re-signs Release (debs carry no signature). Both republish keys/.
+# the new key's path, so caches never serve its old bytes. The old file stays until state records
+# the move: the next prune deletes it as an orphan, and until then a rerun can still read it.
+# deb: re-signs Release (debs carry no signature). Both republish keys/.
 #
 # Environment: ARCHIVE_GPG_KEY, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY (required);
 #   ARCHIVE_GPG_PASSPHRASE (optional).
@@ -38,7 +39,7 @@ rpms_not_signed_with_archive_key() {
 
 ################################################################################
 # Downloads, re-signs, and re-uploads one batch under the current key's path, then rewrites the
-# metadata over it. Leaves the old files for resign_rpms to delete once the batch is recorded.
+# metadata over it. Leaves the old files for prune (see the header).
 # Globals:
 #   ARCHIVE_FPR (keys__archive_load)
 # Arguments:
@@ -67,18 +68,6 @@ resign_rpm_batch() {
 }
 
 ################################################################################
-# Deletes a recorded batch's files at their old key's path.
-# Arguments:
-#   <batch json>
-################################################################################
-delete_old_rpms() {
-  local f fpr
-  while IFS=$'\t' read -r f fpr; do
-    target__file_delete "$(package__target_path rpm "" "${f}" "${fpr}")"
-  done < <(jq -r '.[] | [.filename, .signed_with] | @tsv' <<< "$1")
-}
-
-################################################################################
 # Re-signs the rpms BATCH at a time, recording each batch in the delta as it lands; with none
 # to re-sign, re-signs repomd.xml alone.
 # Arguments:
@@ -95,7 +84,6 @@ resign_rpms() {
     jq --argjson b "${batch}" --arg fpr "${ARCHIVE_FPR}" \
       '.patches += [$b[] + {signed_with: $fpr}]' \
       "${delta}" > "${delta}.tmp" && mv "${delta}.tmp" "${delta}"
-    delete_old_rpms "${batch}"
     log__info "rekey rpm: $((i + $(jq length <<< "${batch}")))/${total} re-signed"
   done
   # Nothing to re-sign: still re-sign repomd.xml, which no batch rewrote.

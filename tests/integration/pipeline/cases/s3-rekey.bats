@@ -3,7 +3,8 @@
 
 # After a key switch (rotation step 3), the rekey workflow re-signs every published rpm and the
 # repository metadata with the new key, records it as signed_with, moves the rpm to the new key's
-# path (so caches never serve its old bytes), and publishes its public key.
+# path (so caches never serve its old bytes), and publishes its public key. The old file stays
+# until the next poll's prune, once state records the move.
 
 setup() {
   source "${BATS_TEST_DIRNAME}/../../lib/harness.sh"
@@ -38,7 +39,9 @@ rpms_signed_with() {
   s3__get deb/dists/stable/InRelease "${tmp}/InRelease"
   new_rpm="$(s3__release_keys "${repo}" v1.0.0 | grep '^rpm/')"
   [[ "${new_rpm}" == "rpm/packages/${new}/${old_rpm##*/}" ]]
-  wait__check "${old_rpm}: gone" s3__is_gone "${old_rpm}"
+  s3__has_object "${old_rpm}"
+  poll__run > /dev/null
+  wait__check "${old_rpm}: pruned" s3__is_gone "${old_rpm}"
   s3__get "${new_rpm}" "${tmp}/package.rpm"
   s3__get keys/archive.asc "${tmp}/archive.asc"
   wait__check "repomd.xml signed by the new key" \

@@ -32,9 +32,9 @@ sequenceDiagram
    secrets. In one commit, move `archive.asc` to `archive-previous.asc` and `archive-next.asc` to
    `archive.asc`. New packages are signed with the new key from then on.
 4. **Run `rekey`.** It re-signs every published rpm not yet signed with the current key, batch by
-   batch, moving each to the new key's directory and deleting the old file, then the rpm and apt
-   metadata, and republishes `keys/`. Each batch is recorded, so a failed or timed-out run just
-   needs running again.
+   batch, moving each to the new key's directory, then the rpm and apt metadata, and republishes
+   `keys/`. Each batch is recorded, so a failed or timed-out run just needs running again. The
+   next poll's prune deletes the old files.
 5. **Delete `keys/archive-previous.asc`** once `rekey` has finished. The keyring is rebuilt
    without the old key.
 
