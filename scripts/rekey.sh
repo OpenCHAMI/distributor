@@ -8,13 +8,16 @@
 #
 # rpm: re-signs every published rpm whose signed_with isn't the current key, BATCH at a time,
 # then its metadata; writes <outdir>/rekey-rpm.json after each batch, so record keeps the
-# progress after a failure or timeout and a rerun resumes from state. deb: re-signs Release (debs
-# carry no signature). Both republish keys/.
+# progress after a failure or timeout and a rerun resumes from state. A re-signed rpm moves to
+# the new key's path, so caches never serve its old bytes. The old file stays until state records
+# the move: the next prune deletes it as an orphan, and until then a rerun can still read it.
+# deb: re-signs Release (debs carry no signature). Both republish keys/.
 #
 # Environment: ARCHIVE_GPG_KEY, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY (required);
 #   ARCHIVE_GPG_PASSPHRASE (optional).
 source "$(dirname "$0")/lib/base.sh"
 source "$(dirname "$0")/lib/keys.sh"
+source "$(dirname "$0")/lib/package.sh"
 source "$(dirname "$0")/lib/metadata.sh"
 source "$(dirname "$0")/lib/state.sh"
 source "$(dirname "$0")/lib/target.sh"
@@ -26,32 +29,41 @@ BATCH=50
 # Globals:
 #   ARCHIVE_FPR (keys__archive_load)
 # Outputs:
-#   [{release, filename}] as JSON on stdout.
+#   [{release, filename, signed_with}] as JSON on stdout.
 ################################################################################
 rpms_not_signed_with_archive_key() {
   state__json | base__jq -c --arg fpr "${ARCHIVE_FPR}" 'import "state" as state;
     state::published_packages
-    | map(select(.format == "rpm" and .signed_with != $fpr) | {release, filename})'
+    | map(select(.format == "rpm" and .signed_with != $fpr) | {release, filename, signed_with})'
 }
 
 ################################################################################
-# Downloads, re-signs, and re-uploads one batch, then rewrites the metadata over it.
+# Downloads, re-signs, and re-uploads one batch under the current key's path, then rewrites the
+# metadata over it. Leaves the old files for prune (see the header).
+# Globals:
+#   ARCHIVE_FPR (keys__archive_load)
 # Arguments:
 #   <batch json> <work dir>
 ################################################################################
 resign_rpm_batch() {
-  local dir="$2" f meta
-  mkdir -p "${dir}/new/packages"
-  jq -r '.[].filename' <<< "$1" > "${dir}/excludes"
-  while IFS= read -r f; do
-    target__file_get "rpm/packages/${f}" "${dir}/new/packages/${f}" \
-      || log__fatal "rpm/packages/${f} is in state but not on the target"
-    keys__rpm_resign "${dir}/new/packages/${f}"
-  done < "${dir}/excludes"
+  local dir="$2" f old new meta
+  mkdir -p "${dir}"
+  # Both paths: a rerun after an unrecorded batch finds the metadata already at the new one.
+  jq -r --arg fpr "${ARCHIVE_FPR}" '.[] | "packages/\(.signed_with)/\(.filename)",
+    "packages/\($fpr)/\(.filename)"' <<< "$1" > "${dir}/excludes"
+  while IFS=$'\t' read -r f old; do
+    old="$(package__target_path rpm "" "${f}" "${old}")"
+    new="$(package__target_path rpm "" "${f}" "${ARCHIVE_FPR}")"
+    mkdir -p "$(dirname "${dir}/new/${new#rpm/}")"
+    target__file_get "${old}" "${dir}/new/${new#rpm/}" \
+      || log__fatal "${old} is in state but not on the target"
+    keys__rpm_resign "${dir}/new/${new#rpm/}"
+  done < <(jq -r '.[] | [.filename, .signed_with] | @tsv' <<< "$1")
   meta="$(metadata__rpm_build "${dir}/meta" "${dir}/new" "${dir}/excludes")"
   while IFS= read -r f; do
-    target__file_put "${dir}/new/packages/${f}" "rpm/packages/${f}"
-  done < "${dir}/excludes"
+    new="$(package__target_path rpm "" "${f}" "${ARCHIVE_FPR}")"
+    target__file_put "${dir}/new/${new#rpm/}" "${new}"
+  done < <(jq -r '.[].filename' <<< "$1")
   metadata__rpm_write "${meta}"
 }
 

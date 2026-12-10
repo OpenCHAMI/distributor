@@ -14,6 +14,9 @@ over its public HTTPS URL, each in a clean sibling container started through you
 - `openchami-keyring` installs, after which the repository verifies through the key it installed
   alone ([using the repositories](../../using/README.md) is the same procedure).
 
+`rekey.bats` publishes a crafted release, switches the archive key and runs `rekey`, then checks
+that dnf installs the re-signed rpm trusting only the new key.
+
 It runs the same lifecycle as the pipeline suite, on the same repos and bucket, so the two never
 run at the same time.
 

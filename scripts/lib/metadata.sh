@@ -27,8 +27,8 @@ metadata__deb_architectures() {
 
 ################################################################################
 # Rebuilds the rpm metadata: starts from the target's repodata, drops the entries for the files
-# listed in <excludes> (one filename per line), merges in <new>/packages/*.rpm (already signed),
-# and signs repomd.xml.
+# listed in <excludes> (one path under rpm/ per line), merges in <new>/packages/*/*.rpm (already
+# signed), and signs repomd.xml.
 # Arguments:
 #   <work dir> <new dir> <excludes file>
 # Outputs:
@@ -45,11 +45,11 @@ metadata__rpm_build() {
     done < <(grep -o 'href="repodata/[^"]*"' "${old}/repodata/repomd.xml" | cut -d'"' -f2)
     if [[ -s "${excludes}" ]]; then
       local args=()
-      while IFS= read -r f; do args+=(--excludes "packages/${f}"); done < "${excludes}"
+      while IFS= read -r f; do args+=(--excludes "${f}"); done < "${excludes}"
       createrepo_c "${RPM_COMPRESS[@]}" --update --skip-stat --recycle-pkglist "${args[@]}" "${old}"
     fi
   fi
-  compgen -G "${new}/packages/*.rpm" > /dev/null && have_new=true
+  compgen -G "${new}/packages/*/*.rpm" > /dev/null && have_new=true
   [[ "${have_new}" == true ]] && createrepo_c "${RPM_COMPRESS[@]}" "${new}"
 
   local result
@@ -194,27 +194,21 @@ metadata__apt_write() {
 }
 
 ################################################################################
-# The files to leave out of the target's metadata when rebuilding it: rpm file names, or deb
-# paths under deb/.
+# The files to leave out of the target's metadata when rebuilding it: their paths under rpm/ or
+# deb/.
 # Arguments:
-#   <rpm|deb> <packages, as JSON [{name, filename}]> [target path]...
+#   <rpm|deb> <packages, as JSON [{name, filename, signed_with (rpm)}]> [target path]...
 # Outputs:
 #   The files on stdout, one per line.
 ################################################################################
 metadata__excludes() {
-  local fmt="$1" packages="$2" name filename path
+  local fmt="$1" packages="$2" name filename signed_with path
   shift 2
-  while IFS=$'\t' read -r name filename; do
-    if [[ "${fmt}" == rpm ]]; then
-      echo "${filename}"
-    else
-      path="$(package__target_path deb "${name}" "${filename}")"
-      echo "${path#deb/}"
-    fi
-  done < <(jq -r '.[] | [.name, .filename] | @tsv' <<< "${packages}")
-  for path in "$@"; do
-    if [[ "${fmt}" == rpm ]]; then echo "${path##*/}"; else echo "${path#deb/}"; fi
-  done
+  while IFS=$'\t' read -r name filename signed_with; do
+    path="$(package__target_path "${fmt}" "${name}" "${filename}" "${signed_with}")"
+    echo "${path#*/}"
+  done < <(jq -r '.[] | [.name, .filename, .signed_with // ""] | @tsv' <<< "${packages}")
+  for path in "$@"; do echo "${path#*/}"; done
 }
 
 ################################################################################

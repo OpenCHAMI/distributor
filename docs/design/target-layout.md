@@ -10,7 +10,7 @@ and one [Debian archive](https://wiki.debian.org/DebianRepository/Format) with a
 `stable`, and component, `main`:
 
 ```text
-rpm/packages/<file>.rpm
+rpm/packages/<fingerprint>/<file>.rpm   (<fingerprint>: the archive key that signed it)
 rpm/repodata/repomd.xml, repomd.xml.asc, …
 deb/pool/main/<first letter>/<name>/<file>.deb
 deb/dists/stable/Release, InRelease, Release.gpg
@@ -22,7 +22,8 @@ keys/archive.asc                (and the other files in keys/ during a rotation)
 - `Packages` exists for each deb architecture but `all`; architecture-independent packages are
   listed in every one.
 - Metadata uses relative paths, so the bucket works behind any domain.
-- Packages are immutable (cached for a year); metadata and keys change, so they're cached for
+- Packages are immutable (cached for a year): a re-signed rpm moves to its new key's directory
+  instead of being overwritten. Metadata and keys change, so they're cached for
   `metadata_max_age` ([deployment](../operations/deployment.md)).
 
 [Back to Design](README.md)
