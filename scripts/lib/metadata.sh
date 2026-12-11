@@ -10,7 +10,6 @@ _LIB_METADATA_SH=1
 
 source "$(dirname "${BASH_SOURCE[0]}")/base.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
-source "$(dirname "${BASH_SOURCE[0]}")/package.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/target.sh"
 
 RPM_COMPRESS=(--general-compress-type=gz --no-database --quiet)
@@ -27,8 +26,8 @@ metadata__deb_architectures() {
 
 ################################################################################
 # Rebuilds the rpm metadata: starts from the target's repodata, drops the entries for the files
-# listed in <excludes> (one path under rpm/ per line), merges in <new>/packages/*/*.rpm (already
-# signed), and signs repomd.xml.
+# named in <excludes> (one filename per line, in any directory), merges in <new>/packages/**.rpm
+# (already signed), and signs repomd.xml.
 # Arguments:
 #   <work dir> <new dir> <excludes file>
 # Outputs:
@@ -45,7 +44,7 @@ metadata__rpm_build() {
     done < <(grep -o 'href="repodata/[^"]*"' "${old}/repodata/repomd.xml" | cut -d'"' -f2)
     if [[ -s "${excludes}" ]]; then
       local args=()
-      while IFS= read -r f; do args+=(--excludes "${f}"); done < "${excludes}"
+      while IFS= read -r f; do args+=(--excludes "*/${f}"); done < "${excludes}"
       createrepo_c "${RPM_COMPRESS[@]}" --update --skip-stat --recycle-pkglist "${args[@]}" "${old}"
     fi
   fi
@@ -103,8 +102,8 @@ metadata__rpm_write() {
 }
 
 ################################################################################
-# Filters a Packages file: keeps the stanzas whose Filename isn't in the excludes file (pool
-# paths) and, when an arch is given, whose Architecture is that arch or all.
+# Filters a Packages file: keeps the stanzas whose Filename's file isn't named in the excludes
+# file (filenames) and, when an arch is given, whose Architecture is that arch or all.
 # Arguments:
 #   <excludes file> <arch, or "">
 # Inputs:
@@ -118,7 +117,7 @@ metadata__apt_packages_filter() {
     {
       n = split($0, L, "\n"); f = ""; a = ""
       for (i = 1; i <= n; i++) {
-        if (L[i] ~ /^Filename: /) f = substr(L[i], 11)
+        if (L[i] ~ /^Filename: /) { f = substr(L[i], 11); sub(/.*\//, "", f) }
         if (L[i] ~ /^Architecture: /) a = substr(L[i], 15)
       }
       if (!(f in skip) && (arch == "" || a == arch || a == "all")) print
@@ -126,8 +125,8 @@ metadata__apt_packages_filter() {
 }
 
 ################################################################################
-# Rebuilds the apt metadata: per architecture, the target's Packages minus <excludes> (pool
-# paths, one per line) plus the stanzas for <new>/pool/**.deb; then Release, InRelease, and
+# Rebuilds the apt metadata: per architecture, the target's Packages minus <excludes> (filenames,
+# one per line) plus the stanzas for <new>/pool/**.deb; then Release, InRelease, and
 # Release.gpg.
 # Arguments:
 #   <work dir> <new dir> <excludes file>
@@ -194,21 +193,19 @@ metadata__apt_write() {
 }
 
 ################################################################################
-# The files to leave out of the target's metadata when rebuilding it: their paths under rpm/ or
-# deb/.
+# The files to leave out of the target's metadata when rebuilding it, by filename: an entry
+# goes whatever directory it points at, so one left by an earlier attempt at another path goes
+# too.
 # Arguments:
-#   <rpm|deb> <packages, as JSON [{name, filename, signed_with (rpm)}]> [target path]...
+#   <rpm|deb> <packages, as JSON [{filename}]> [target path]...
 # Outputs:
-#   The files on stdout, one per line.
+#   The filenames on stdout, one per line.
 ################################################################################
 metadata__excludes() {
-  local fmt="$1" packages="$2" name filename signed_with path
+  local path
+  jq -r '.[].filename' <<< "$2"
   shift 2
-  while IFS=$'\t' read -r name filename signed_with; do
-    path="$(package__target_path "${fmt}" "${name}" "${filename}" "${signed_with}")"
-    echo "${path#*/}"
-  done < <(jq -r '.[] | [.name, .filename, .signed_with // ""] | @tsv' <<< "${packages}")
-  for path in "$@"; do echo "${path#*/}"; done
+  for path in "$@"; do echo "${path##*/}"; done
 }
 
 ################################################################################

@@ -96,6 +96,25 @@ orphan_package_paths() {
 }
 
 ################################################################################
+# The orphans whose filename no published package has: their metadata entries go. The others
+# are earlier copies of a published package (moved by rekey, or left by a retried publish), and
+# that filename's entry points at the current copy, which stays.
+# Arguments:
+#   <rpm|deb> [orphan path]...
+# Outputs:
+#   Their paths on stdout, one per line.
+################################################################################
+orphans_with_unpublished_filename() {
+  local fmt="$1" f
+  local -A published=()
+  shift
+  while IFS= read -r f; do published["${f}"]=1; done < <(state__json \
+    | base__jq -r --arg fmt "${fmt}" 'import "state" as state;
+      state::published_packages[] | select(.format == $fmt) | .filename')
+  for f in "$@"; do [[ -n "${published[${f##*/}]:-}" ]] || echo "${f}"; done
+}
+
+################################################################################
 # Deletes the removed packages' files and the orphans from the target.
 # Arguments:
 #   <rpm|deb> <remove (JSON)> [orphan path]...
@@ -117,7 +136,7 @@ delete_package_files() {
 ################################################################################
 main() {
   local fmt="$1" out denied pruned remove work meta
-  local -a orphans
+  local -a orphans unlisted
   base__env_require ARCHIVE_GPG_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
   mkdir -p "$2"
   out="$(cd "$2" && pwd)"
@@ -136,7 +155,8 @@ main() {
 
   keys__archive_load
   work="$(mktemp -d)"
-  metadata__excludes "${fmt}" "${remove}" "${orphans[@]}" > "${work}/excludes"
+  mapfile -t unlisted < <(orphans_with_unpublished_filename "${fmt}" "${orphans[@]}")
+  metadata__excludes "${fmt}" "${remove}" "${unlisted[@]}" > "${work}/excludes"
   meta="$(metadata__build "${fmt}" "${work}" "${work}/new" "${work}/excludes")"
   metadata__write "${fmt}" "${meta}"
   delete_package_files "${fmt}" "${remove}" "${orphans[@]}"
