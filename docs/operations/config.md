@@ -12,7 +12,7 @@ what a change sets in motion.
 
 | Section | What it controls |
 |---|---|
-| `target` | where to publish ([deployment](deployment.md)) |
+| `target` | where to publish ([deployment](deployment/README.md)) |
 | `architectures`, `max_releases`, `archive_key` | what's published, how many releases one poll admits, the archive key's warning period |
 | `publishers` | who may push the tags of releases that get published |
 | `repos` | which service repos are polled, and each one's `allow`, `deny`, `retain`, and `keep_releases` |

@@ -18,7 +18,7 @@ rest.
     "packages": [
       {"format": "rpm", "name": "smd", "version": "2.20.4", "arch": "x86_64",
        "filename": "smd-2.20.4-1.x86_64.rpm", "sha256": "…", "status": "published",
-       "signed_with": "…"}
+       "signed_with": "…", "signed_sha256": "…"}
     ]
   }
 }

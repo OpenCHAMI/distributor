@@ -4,10 +4,8 @@
 AWSTemplateFormatVersion: '2010-09-09'
 
 Description: >-
-  The identity that manages the package archive: a role trusted maintainers
-  assume to deploy packages-archive.yaml, scoped to that stack's resources, plus
-  the permissions boundary that keeps the role it creates from being widened.
-  Deploy this once, with an administrator, before packages-archive.yaml.
+  The role maintainers deploy packages-archive.yaml with, and the boundary on what it creates
+  (docs/operations/deployment/access.md).
 
 Metadata:
   AWS::CloudFormation::Interface:
@@ -25,31 +23,21 @@ Parameters:
   TrustedPrincipalArns:
     Type: CommaDelimitedList
     Description: >-
-      IAM principals allowed to assume the deployer role, e.g.
-      arn:aws:iam::<account>:user/alovelltroy or an SSO permission-set role ARN.
-      Use the identity you sign in to the console with, not an access key.
-      With IAM Identity Center, whose role names carry a provisioning hash that
-      changes when a permission set is re-provisioned, set this to the account
-      root (arn:aws:iam::<account>:root) and narrow it with
-      TrustedPrincipalArnPattern instead of naming the role.
+      Who may assume the role. With IAM Identity Center (role names change on re-provisioning),
+      the account root, narrowed by TrustedPrincipalArnPattern.
 
   TrustedPrincipalArnPattern:
     Type: String
     Default: ''
     Description: >-
-      Optional further condition on who may assume the role, matched against
-      aws:PrincipalArn. Needed when TrustedPrincipalArns is the account root,
-      which on its own lets any principal in the account that its own policy
-      permits assume the role. For Identity Center, something like
+      aws:PrincipalArn pattern, required with the account root, e.g.
       arn:aws:iam::<account>:role/aws-reserved/sso.amazonaws.com/*Administrator*
 
   RequireMultiFactorAuth:
     Type: String
     Default: 'true'
     AllowedValues: ['true', 'false']
-    Description: >-
-      Require MFA to assume the role. Leave it on for human maintainers. Turn it
-      off only if the role has to be assumed by automation, which cannot present MFA.
+    Description: Require MFA to assume the role; off only for automation.
 
   MaxSessionDurationSeconds:
     Type: Number
@@ -62,25 +50,17 @@ Parameters:
     Type: String
     Default: openchami-packages
     AllowedPattern: '^[a-z][a-z0-9-]{2,40}$'
-    Description: >-
-      The role may only touch stacks, buckets and IAM names starting with this.
-      It must match the stack names and BucketName given to packages-archive.yaml,
-      so keep it broad enough to cover every environment, e.g. openchami-packages
-      covers openchami-packages and openchami-packages-sandbox.
+    Description: The only stack, bucket, and IAM name prefix the role may touch.
 
   OrgHostedZoneId:
     Type: String
     Default: ''
-    Description: >-
-      Route 53 zone ID for openchami.org, if the role should write records there.
-      A bare ID, e.g. Z1234567890ABC. Leave empty to grant nothing in that zone.
+    Description: The openchami.org zone ID (bare, e.g. Z1234567890ABC); empty grants nothing there.
 
   DevHostedZoneId:
     Type: String
     Default: ''
-    Description: >-
-      Route 53 zone ID for openchami.dev, if the role should write records there.
-      Leave empty to grant nothing in that zone.
+    Description: The openchami.dev zone ID; empty grants nothing there.
 
 Conditions:
   ShouldRequireMultiFactorAuth: !Equals [!Ref RequireMultiFactorAuth, 'true']
@@ -336,7 +316,5 @@ Outputs:
     Value: !GetAtt DeployerRole.Arn
 
   PermissionsBoundaryArn:
-    Description: >-
-      Pass as PermissionsBoundaryArn to packages-archive.yaml. Required when
-      deploying as the deployer role; optional when deploying as an administrator.
+    Description: PermissionsBoundaryArn for packages-archive.yaml.
     Value: !Ref PublisherBoundary
