@@ -40,6 +40,12 @@
 #                       the bucket's.
 #   target.s3.package_max_age: seconds caches may keep packages (required;
 #                       e.g. 31536000, a year: a package never changes)
+#   target.s3.removal_delay: seconds a package or metadata file stays on the
+#                       bucket after the metadata stops listing it (required),
+#                       for clients still holding the metadata that listed it.
+#                       More than metadata_max_age, unless that's 0. 0 deletes
+#                       right away. Packages from a denied repo key are always
+#                       deleted right away.
 #
 # Credentials come from the AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY secrets;
 # the ARCHIVE_GPG_KEY secret signs. Bucket setup: docs/operations/deployment.md.
@@ -48,7 +54,7 @@
 # and the secrets are set, every poll fails at its keys job.
 target:
   s3: {bucket: openchami-packages, region: us-east-1, metadata_max_age: 0,
-    package_max_age: 31536000}
+    package_max_age: 31536000, removal_delay: 21600}
 
 # -------------------------------------------------------------------------
 # Publishing
