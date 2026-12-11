@@ -38,6 +38,7 @@ target:
     region: $(settings__get .s3.region)
     metadata_max_age: $(settings__get .s3.metadata_max_age)
     package_max_age: $(settings__get .s3.package_max_age)
+    removal_delay: $(settings__get .s3.removal_delay)
 architectures:
   rpm: [x86_64, aarch64, noarch]
   deb: [amd64, arm64, all]

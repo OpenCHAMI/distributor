@@ -79,16 +79,37 @@ metadata__rpm_repomd_sign() {
 }
 
 ################################################################################
+# Deletes the files directly in a target directory that a metadata write no longer references,
+# once target.s3.removal_delay has passed since it stopped (removal::superseded_due), so clients
+# holding the metadata that referenced them can still fetch them.
+# Arguments:
+#   <dir> <referenced name>...
+################################################################################
+metadata__unreferenced_delete() {
+  local dir="$1" cutoff f
+  shift
+  cutoff="$(($(date -u +%s) - $(config__get .target.s3.removal_delay)))"
+  for f in $(target__file_list_times "${dir}" | base__jq -r --argjson cutoff "${cutoff}" \
+    'import "removal" as removal; removal::superseded_due($ARGS.positional; $cutoff)[]' \
+    --args "$@"); do
+    target__file_delete "${dir}/${f}"
+  done
+}
+
+################################################################################
 # Writes the rpm repodata to the target: data files first, then the signature, then repomd.xml
-# last (it points at everything else), then removes repodata files it no longer references.
-# The signature and repomd.xml can't change together, so between the two writes dnf fails
-# closed on a mismatch instead of reading a repomd.xml that points at missing files.
+# last (it points at everything else), then removes repodata files it no longer references
+# (metadata__unreferenced_delete). The signature and repomd.xml can't change together, so
+# between the two writes dnf fails closed on a mismatch instead of reading a repomd.xml that
+# points at missing files.
 # Arguments:
 #   <dir holding repodata/>
 ################################################################################
 metadata__rpm_write() {
   local dir="$1" f
+  local -a names=()
   for f in "${dir}"/repodata/*; do
+    names+=("${f##*/}")
     case "${f##*/}" in
       repomd.xml | repomd.xml.asc) ;;
       *) target__file_put "${f}" "rpm/repodata/${f##*/}" ;;
@@ -96,9 +117,7 @@ metadata__rpm_write() {
   done
   target__file_put "${dir}/repodata/repomd.xml.asc" rpm/repodata/repomd.xml.asc
   target__file_put "${dir}/repodata/repomd.xml" rpm/repodata/repomd.xml
-  for f in $(target__file_list rpm/repodata); do
-    [[ -e "${dir}/repodata/${f}" ]] || target__file_delete "rpm/repodata/${f}"
-  done
+  metadata__unreferenced_delete rpm/repodata "${names[@]}"
 }
 
 ################################################################################
@@ -180,17 +199,19 @@ metadata__apt_release_sign() {
 ################################################################################
 # Writes the apt metadata: each Packages file at by-hash/SHA256/<its sha256> beside it (Release
 # says Acquire-By-Hash, so apt fetches that copy, which never changes), then at its own path,
-# then Release, Release.gpg, and InRelease. Earlier by-hash copies stay, for clients still holding
-# an older InRelease.
+# then Release, Release.gpg, and InRelease. Earlier by-hash copies stay for clients still holding
+# an older InRelease, until metadata__unreferenced_delete removes them.
 # Arguments:
 #   <dir holding dists/>
 ################################################################################
 metadata__apt_write() {
   local dist="$1/dists/${SUITE}" arch f bin sha
+  local -A shas=()
   for arch in $(metadata__deb_architectures); do
     bin="main/binary-${arch}"
     for f in Packages Packages.gz; do
       sha="$(sha256sum "${dist}/${bin}/${f}" | cut -d' ' -f1)"
+      shas["${arch}"]+="${sha} "
       target__file_put "${dist}/${bin}/${f}" "deb/dists/${SUITE}/${bin}/by-hash/SHA256/${sha}"
     done
     for f in Packages Packages.gz; do
@@ -199,6 +220,11 @@ metadata__apt_write() {
   done
   for f in Release Release.gpg InRelease; do
     target__file_put "${dist}/${f}" "deb/dists/${SUITE}/${f}"
+  done
+  for arch in "${!shas[@]}"; do
+    # shellcheck disable=SC2086 # the two sha256s, space-separated
+    metadata__unreferenced_delete "deb/dists/${SUITE}/main/binary-${arch}/by-hash/SHA256" \
+      ${shas[${arch}]}
   done
 }
 

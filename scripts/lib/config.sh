@@ -17,6 +17,11 @@ if [[ -z "${CONFIG_JSON:-}" ]]; then
       'import "config" as config; config::fill_repo_defaults($s[0])')" \
     || log__fatal "can't read ${CONFIG}"
   export CONFIG_JSON
+  # What the schema can't check; poll's keys job loads the config before anything is admitted.
+  _config_errors="$(base__jq -r 'import "config" as config; config::validation_errors[]' \
+    <<< "${CONFIG_JSON}")"
+  [[ -z "${_config_errors}" ]] || log__fatal "config: ${_config_errors}"
+  unset _config_errors
 fi
 
 ################################################################################
