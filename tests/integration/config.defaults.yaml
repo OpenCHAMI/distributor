@@ -177,3 +177,8 @@ s3:
   #
   # Default: 60
   metadata_max_age: 60
+
+  # The package-max-age the tests give the distributor's target, in seconds.
+  #
+  # Default: 31536000
+  package_max_age: 31536000
