@@ -24,7 +24,7 @@ teardown() {
   wait__check "v1.0.0: published" test "$(state__release_status "${repo}" v1.0.0)" = published
   for key in $(s3__release_keys "${repo}" v1.0.0); do
     wait__check "${key}: immutable" s3__has_cache_control "${key}" \
-      'public,max-age=31536000,immutable'
+      "public,max-age=$(settings__get .s3.package_max_age),immutable"
   done
   for key in rpm/repodata/repomd.xml rpm/repodata/repomd.xml.asc deb/dists/stable/InRelease \
     deb/dists/stable/Release.gpg keys/archive.asc; do
