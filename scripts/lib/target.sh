@@ -34,8 +34,8 @@ target__aws() {
 }
 
 ################################################################################
-# A file's Cache-Control: packages never change, so caches (a CDN) keep them for
-# target.s3.package_max_age seconds; metadata and keys do, so caches refetch them after
+# A file's Cache-Control: packages and by-hash indices never change, so caches (a CDN) keep
+# them for target.s3.package_max_age seconds; metadata and keys do, so caches refetch them after
 # target.s3.metadata_max_age seconds.
 # Arguments:
 #   <path>
@@ -44,7 +44,7 @@ target__aws() {
 ################################################################################
 target__cache_control() {
   case "$1" in
-    rpm/packages/* | deb/pool/*)
+    rpm/packages/* | deb/pool/* | deb/dists/*/by-hash/*)
       echo "public,max-age=$(config__get .target.s3.package_max_age),immutable" ;;
     *) echo "public,max-age=$(config__get .target.s3.metadata_max_age),must-revalidate" ;;
   esac
