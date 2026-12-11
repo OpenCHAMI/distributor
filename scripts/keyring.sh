@@ -8,7 +8,9 @@
 #   keyring.sh <outdir>
 #
 # Packages every public key in keys/ (the archive public key without keys/archive.asc) with
-# nfpm, at the latest keyring version in state with the patch bumped (1.0.0 first). Writes
+# nfpm, at the latest keyring version in state with the patch bumped (1.0.0 first), and the build
+# time (Unix epoch seconds) as the release: a rebuild of a version whose run never recorded it
+# gets new filenames, so caches never serve the earlier build's bytes under them. Writes
 # <outdir>/result.json and <outdir>/files/.
 #
 # Environment: ARCHIVE_GPG_KEY, GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID (required);
@@ -72,15 +74,16 @@ write_admit_result() {
 }
 
 ################################################################################
-# Builds the keyring rpm and deb with nfpm.
+# Builds the keyring rpm and deb with nfpm, both with the same release.
 # Arguments:
-#   <version> <files dir>
+#   <version> <release> <files dir>
 ################################################################################
 build_keyring_packages() {
-  local version="$1" files="$2" fmt
+  local version="$1" release="$2" files="$3" fmt
   for fmt in rpm deb; do
-    (cd "${ROOT}" && KEYRING_VERSION="${version}" nfpm package -f keyring/nfpm.yaml -p "${fmt}" \
-      -t "${files}/" > /dev/null) || log__fatal "nfpm failed to build the ${fmt} keyring"
+    (cd "${ROOT}" && KEYRING_VERSION="${version}" KEYRING_RELEASE="${release}" \
+      nfpm package -f keyring/nfpm.yaml -p "${fmt}" -t "${files}/" > /dev/null) \
+      || log__fatal "nfpm failed to build the ${fmt} keyring"
   done
 }
 
@@ -98,7 +101,7 @@ main() {
   version="$(next_keyring_version)"
   mkdir -p "${ROOT}/keyring/build"
   export_public_keys "${ROOT}/keyring/build/keys.asc"
-  build_keyring_packages "${version}" "${out}/files"
+  build_keyring_packages "${version}" "$(date -u +%s)" "${out}/files"
   write_admit_result "${version}" "${out}/files" "${out}/result.json"
   log__info "keyring: built ${KEYRING}@${version}"
 }
