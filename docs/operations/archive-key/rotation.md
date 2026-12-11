@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 
 # Rotation
 
-Yearly, by hand. Start at least `2 × archive_key.warn_days` (60 days by default) before the
+Yearly, by hand. Start at least `2 x archive_key.warn_days` (60 days by default) before the
 current key expires: one period of grace for clients to pick up the next key, before polls start
 failing for the expiring one.
 

@@ -12,7 +12,7 @@ and one [Debian archive](https://wiki.debian.org/DebianRepository/Format) with a
 ```text
 rpm/packages/<fingerprint>/<sha256>/<file>.rpm   (the archive key that signed it, and the
                                                   signed file's sha256)
-rpm/repodata/repomd.xml, repomd.xml.asc, …
+rpm/repodata/repomd.xml, repomd.xml.asc, ...
 deb/pool/main/<first letter>/<name>/<file>.deb
 deb/dists/stable/Release, InRelease, Release.gpg
 deb/dists/stable/main/binary-<arch>/Packages, Packages.gz
