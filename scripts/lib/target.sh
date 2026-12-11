@@ -3,7 +3,7 @@
 
 # shellcheck shell=bash
 # The publish target: the config's `target.s3` bucket. Paths are keys relative to the bucket's
-# root (e.g. rpm/packages/<fingerprint>/<file>).
+# root (e.g. rpm/packages/<fingerprint>/<sha256>/<file>).
 
 [[ -n "${_LIB_TARGET_SH:-}" ]] && return 0
 _LIB_TARGET_SH=1
