@@ -98,12 +98,16 @@ s3__apt_https_options() {
 ################################################################################
 # A published package's key on the bucket, as prune computes it.
 # Arguments:
-#   Format (rpm or deb), package name, file name, signing key fingerprint (rpm).
+#   Format (rpm or deb), package name, file name, signing key fingerprint and signed sha256 (rpm).
 # Outputs:
 #   The key on stdout.
 ################################################################################
 s3__package_key() {
-  if [[ "$1" == rpm ]]; then echo "rpm/packages/$4/$3"; else echo "deb/pool/main/${2:0:1}/$2/$3"; fi
+  if [[ "$1" == rpm ]]; then
+    echo "rpm/packages/$4/$5/$3"
+  else
+    echo "deb/pool/main/${2:0:1}/$2/$3"
+  fi
 }
 
 ################################################################################
@@ -114,11 +118,12 @@ s3__package_key() {
 #   Keys on stdout, one per line.
 ################################################################################
 s3__release_keys() {
-  local format name file fpr
+  local format name file fpr sha
   state__json | jq -r --arg k "$1@$2" \
-    '.[$k].packages[] | [.format, .name, .filename, .signed_with // ""] | @tsv' |
-    while IFS=$'\t' read -r format name file fpr; do
-      s3__package_key "${format}" "${name}" "${file}" "${fpr}"
+    '.[$k].packages[] | [.format, .name, .filename, .signed_with // "", .signed_sha256 // ""]
+    | @tsv' |
+    while IFS=$'\t' read -r format name file fpr sha; do
+      s3__package_key "${format}" "${name}" "${file}" "${fpr}" "${sha}"
     done
 }
 

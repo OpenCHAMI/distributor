@@ -9,8 +9,9 @@
 # rpm: re-signs every published rpm whose signed_with isn't the current key, BATCH at a time,
 # then its metadata; writes <outdir>/rekey-rpm.json after each batch, so record keeps the
 # progress after a failure or timeout and a rerun resumes from state. A re-signed rpm moves to
-# the new key's path, so caches never serve its old bytes. The old file stays until state records
-# the move: the next prune deletes it as an orphan, and until then a rerun can still read it.
+# the new key's and new bytes' path, so caches never serve its old bytes. The old file stays
+# until state records the move: the next prune deletes it as an orphan, and until then a rerun
+# can still read it.
 # deb: re-signs Release (debs carry no signature). Both republish keys/.
 #
 # Environment: ARCHIVE_GPG_KEY, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY (required);
@@ -29,41 +30,49 @@ BATCH=50
 # Globals:
 #   ARCHIVE_FPR (keys__archive_load)
 # Outputs:
-#   [{release, filename, signed_with}] as JSON on stdout.
+#   [{release, filename, signed_with, signed_sha256}] as JSON on stdout.
 ################################################################################
 rpms_not_signed_with_archive_key() {
   state__json | base__jq -c --arg fpr "${ARCHIVE_FPR}" 'import "state" as state;
     state::published_packages
-    | map(select(.format == "rpm" and .signed_with != $fpr) | {release, filename, signed_with})'
+    | map(select(.format == "rpm" and .signed_with != $fpr)
+      | {release, filename, signed_with, signed_sha256})'
 }
 
 ################################################################################
-# Downloads, re-signs, and re-uploads one batch under the current key's path, then rewrites the
-# metadata over it. Leaves the old files for prune (see the header).
+# Downloads, re-signs, and re-uploads one batch under the current key's and the new bytes' path,
+# rewrites the metadata over it, then records it in the delta. Leaves the old files for prune
+# (see the header).
 # Globals:
 #   ARCHIVE_FPR (keys__archive_load)
 # Arguments:
-#   <batch json> <work dir>
+#   <batch json> <work dir> <delta file>
 ################################################################################
 resign_rpm_batch() {
-  local dir="$2" f old new meta
-  mkdir -p "${dir}"
+  local dir="$2" delta="$3" rel f fpr sha old new meta patches='[]'
+  local -a uploads=()
+  mkdir -p "${dir}/signing"
   # By filename: a rerun after an unrecorded batch finds the metadata already at the new path.
   metadata__excludes rpm "$1" > "${dir}/excludes"
-  while IFS=$'\t' read -r f old; do
-    old="$(package__target_path rpm "" "${f}" "${old}")"
-    new="$(package__target_path rpm "" "${f}" "${ARCHIVE_FPR}")"
-    mkdir -p "$(dirname "${dir}/new/${new#rpm/}")"
-    target__file_get "${old}" "${dir}/new/${new#rpm/}" \
+  while IFS=$'\t' read -r rel f fpr sha; do
+    old="$(package__target_path rpm "" "${f}" "${fpr}" "${sha}")"
+    target__file_get "${old}" "${dir}/signing/${f}" \
       || log__fatal "${old} is in state but not on the target"
-    keys__rpm_resign "${dir}/new/${new#rpm/}"
-  done < <(jq -r '.[] | [.filename, .signed_with] | @tsv' <<< "$1")
+    keys__rpm_resign "${dir}/signing/${f}"
+    sha="$(sha256sum "${dir}/signing/${f}" | cut -d' ' -f1)"
+    new="$(package__target_path rpm "" "${f}" "${ARCHIVE_FPR}" "${sha}")"
+    mkdir -p "$(dirname "${dir}/new/${new#rpm/}")"
+    mv "${dir}/signing/${f}" "${dir}/new/${new#rpm/}"
+    uploads+=("${new}")
+    patches="$(jq -c --arg r "${rel}" --arg f "${f}" --arg fpr "${ARCHIVE_FPR}" --arg sha "${sha}" \
+      '. + [{release: $r, filename: $f, signed_with: $fpr, signed_sha256: $sha}]' \
+      <<< "${patches}")"
+  done < <(jq -r '.[] | [.release, .filename, .signed_with, .signed_sha256] | @tsv' <<< "$1")
   meta="$(metadata__rpm_build "${dir}/meta" "${dir}/new" "${dir}/excludes")"
-  while IFS= read -r f; do
-    new="$(package__target_path rpm "" "${f}" "${ARCHIVE_FPR}")"
-    target__file_put "${dir}/new/${new#rpm/}" "${new}"
-  done < <(jq -r '.[].filename' <<< "$1")
+  for new in "${uploads[@]}"; do target__file_put "${dir}/new/${new#rpm/}" "${new}"; done
   metadata__rpm_write "${meta}"
+  jq --argjson p "${patches}" '.patches += $p' "${delta}" > "${delta}.tmp" \
+    && mv "${delta}.tmp" "${delta}"
 }
 
 ################################################################################
@@ -79,10 +88,7 @@ resign_rpms() {
   log__info "rekey rpm: ${total} package(s) to re-sign with ${ARCHIVE_FPR}"
   for ((i = 0; i < total; i += BATCH)); do
     batch="$(jq -c --argjson i "${i}" --argjson n "${BATCH}" '.[$i:$i + $n]' <<< "${todo}")"
-    resign_rpm_batch "${batch}" "${work}/batch-${i}"
-    jq --argjson b "${batch}" --arg fpr "${ARCHIVE_FPR}" \
-      '.patches += [$b[] + {signed_with: $fpr}]' \
-      "${delta}" > "${delta}.tmp" && mv "${delta}.tmp" "${delta}"
+    resign_rpm_batch "${batch}" "${work}/batch-${i}" "${delta}"
     log__info "rekey rpm: $((i + $(jq length <<< "${batch}")))/${total} re-signed"
   done
   # Nothing to re-sign: still re-sign repomd.xml, which no batch rewrote.

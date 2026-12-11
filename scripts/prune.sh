@@ -27,7 +27,8 @@ source "$(dirname "$0")/lib/target.sh"
 # Arguments:
 #   <rpm|deb>
 # Outputs:
-#   [{release, repo, format, name, filename, signed_with, fingerprint}] as JSON on stdout.
+#   [{release, repo, format, name, filename, signed_with, signed_sha256, fingerprint}] as JSON
+#   on stdout.
 ################################################################################
 published_packages_with_denied_key() {
   state__json | base__jq -c --argjson cfg "$(config__get .repos)" --arg fmt "$1" \
@@ -74,12 +75,12 @@ write_prune_delta() {
 #   The paths on stdout, one per line.
 ################################################################################
 published_package_paths() {
-  local fmt="$1" name filename signed_with
-  while IFS=$'\t' read -r name filename signed_with; do
-    package__target_path "${fmt}" "${name}" "${filename}" "${signed_with}"
+  local fmt="$1" name filename signed_with signed_sha256
+  while IFS=$'\t' read -r name filename signed_with signed_sha256; do
+    package__target_path "${fmt}" "${name}" "${filename}" "${signed_with}" "${signed_sha256}"
   done < <(state__json | base__jq -r --arg fmt "${fmt}" 'import "state" as state;
     state::published_packages[] | select(.format == $fmt)
-    | [.name, .filename, .signed_with // ""] | @tsv')
+    | [.name, .filename, .signed_with // "", .signed_sha256 // ""] | @tsv')
 }
 
 ################################################################################
@@ -120,11 +121,13 @@ orphans_with_unpublished_filename() {
 #   <rpm|deb> <remove (JSON)> [orphan path]...
 ################################################################################
 delete_package_files() {
-  local fmt="$1" remove="$2" name filename signed_with f
+  local fmt="$1" remove="$2" name filename signed_with signed_sha256 f
   shift 2
-  while IFS=$'\t' read -r name filename signed_with; do
-    target__file_delete "$(package__target_path "${fmt}" "${name}" "${filename}" "${signed_with}")"
-  done < <(jq -r '.[] | [.name, .filename, .signed_with // ""] | @tsv' <<< "${remove}")
+  while IFS=$'\t' read -r name filename signed_with signed_sha256; do
+    target__file_delete "$(package__target_path "${fmt}" "${name}" "${filename}" "${signed_with}" \
+      "${signed_sha256}")"
+  done < <(jq -r '.[] | [.name, .filename, .signed_with // "", .signed_sha256 // ""] | @tsv' \
+    <<< "${remove}")
   for f in "$@"; do target__file_delete "${f}"; done
 }
 

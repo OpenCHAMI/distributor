@@ -55,6 +55,11 @@
             "signed_with": {
               "description": "Fingerprint of the archive key that signed it (rpm only): what rekey re-signs, and the rpm's directory on the target.",
               "$ref": "#/$defs/fingerprint"
+            },
+            "signed_sha256": {
+              "description": "sha256 of the signed rpm (rpm only): its subdirectory under signed_with's on the target.",
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
             }
           },
           "allOf": [
@@ -64,7 +69,7 @@
             },
             {
               "if": { "properties": { "format": { "const": "rpm" } } },
-              "then": { "required": ["signed_with"] }
+              "then": { "required": ["signed_with", "signed_sha256"] }
             }
           ]
         }
