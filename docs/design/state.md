@@ -13,12 +13,12 @@ rest.
 {
   "OpenCHAMI/smd@v2.20.4": {
     "status": "published", "at": "2026-10-20T12:00:00Z",
-    "run": "https://github.com/…/actions/runs/123",
+    "run": "https://github.com/.../actions/runs/123",
     "repo_key": "0BF1EED595FB2201ECF637CA79296C4986AE4087",
     "packages": [
       {"format": "rpm", "name": "smd", "version": "2.20.4", "arch": "x86_64",
-       "filename": "smd-2.20.4-1.x86_64.rpm", "sha256": "…", "status": "published",
-       "signed_with": "…"}
+       "filename": "smd-2.20.4-1.x86_64.rpm", "sha256": "...", "status": "published",
+       "signed_with": "...", "signed_sha256": "..."}
     ]
   }
 }

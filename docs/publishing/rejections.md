@@ -21,7 +21,7 @@ Common reasons and their fix:
 | Reason | Fix |
 |---|---|
 | `missing checksums.txt.asc` (or another sidecar) | release with the signing step ([release](release.md)) |
-| `<login> (id …) may not publish <repo>` | have the publisher added, or tag from a listed account |
+| `<login> (id ...) may not publish <repo>` | have the publisher added, or tag from a listed account |
 | `trust chain or checksums.txt signature didn't verify` | the repo key isn't certified by the root key for this repo, or the signature is wrong; see the run log |
 | `repo key <fpr> is denied` | the key was revoked; sign with the repo's new key |
 | `<file>: <name> is not <repo> or <repo>-* and not in allow` | rename the package, or have it added to `allow` ([package names](package-names.md)) |

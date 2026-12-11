@@ -34,7 +34,8 @@ at the same time ([concurrency](../design/concurrency.md)).
 >   release is published. That's still safe, since it only starts a poll ahead of schedule; the
 >   poll checks everything as usual.
 
-- [Deployment](deployment.md): the bucket, CDN, domains, and the secrets the workflows need.
+- [Deployment](deployment/README.md): the bucket, CDN, domain, the AWS stacks, and the secrets the
+  workflows need.
 - [Config](config.md): what each setting in `config/distributor.yaml` does, and what a change
   triggers.
 - [Issues](issues.md): every issue the distributor opens, and what to do about it.

@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 
 # Rotation
 
-Yearly, by hand. Start at least `2 × archive_key.warn_days` (60 days by default) before the
+Yearly, by hand. Start at least `2 x archive_key.warn_days` (60 days by default) before the
 current key expires: one period of grace for clients to pick up the next key, before polls start
 failing for the expiring one.
 
@@ -32,9 +32,9 @@ sequenceDiagram
    secrets. In one commit, move `archive.asc` to `archive-previous.asc` and `archive-next.asc` to
    `archive.asc`. New packages are signed with the new key from then on.
 4. **Run `rekey`.** It re-signs every published rpm not yet signed with the current key, batch by
-   batch, moving each to the new key's directory, then the rpm and apt metadata, and republishes
-   `keys/`. Each batch is recorded, so a failed or timed-out run just needs running again. The
-   next poll's prune deletes the old files.
+   batch, moving each to a new path (the new key's, and the new bytes'), then the rpm and apt
+   metadata, and republishes `keys/`. Each batch is recorded, so a failed or timed-out run just
+   needs running again. Prune deletes the old files once `removal_delay` has passed.
 5. **Delete `keys/archive-previous.asc`** once `rekey` has finished. The keyring is rebuilt
    without the old key.
 
