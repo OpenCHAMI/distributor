@@ -6,9 +6,10 @@ SPDX-License-Identifier: MIT
 # Config
 
 `config/distributor.yaml` is the live configuration: poll reads it from the latest `main` on
-every run. Its comments describe every setting; `schemas/distributor.schema.json` defines what's
-valid, and `validate` checks it on every pull request. This page covers what the comments don't:
-what a change sets in motion.
+every run. Its comments describe every setting;
+[`schemas/distributor.schema.json`](../../schemas/distributor.schema.json) defines what's valid,
+and `validate` checks it on every pull request. This page covers what the comments don't: what a
+change sets in motion.
 
 | Section | What it controls |
 |---|---|
