@@ -127,7 +127,8 @@ metadata__apt_packages_filter() {
 ################################################################################
 # Rebuilds the apt metadata: per architecture, the target's Packages minus <excludes> (filenames,
 # one per line) plus the stanzas for <new>/pool/**.deb; then Release, InRelease, and
-# Release.gpg.
+# Release.gpg. Release lists no SHA512 (as Debian's): apt fetches by-hash under the strongest
+# hash listed, and metadata__apt_write publishes SHA256.
 # Arguments:
 #   <work dir> <new dir> <excludes file>
 # Outputs:
@@ -157,6 +158,8 @@ metadata__apt_build() {
     -o APT::FTPArchive::Release::Codename="${SUITE}" \
     -o APT::FTPArchive::Release::Architectures="$(metadata__deb_architectures | xargs)" \
     -o APT::FTPArchive::Release::Components=main \
+    -o APT::FTPArchive::Release::Acquire-By-Hash=yes \
+    -o APT::FTPArchive::Release::SHA512=false \
     release "dists/${SUITE}") > "${work}/Release"
   mv "${work}/Release" "${dist}/Release"
   metadata__apt_release_sign "${dist}"
@@ -175,16 +178,23 @@ metadata__apt_release_sign() {
 }
 
 ################################################################################
-# Writes the apt metadata: Packages files first, then Release, Release.gpg, and InRelease.
+# Writes the apt metadata: each Packages file at by-hash/SHA256/<its sha256> beside it (Release
+# says Acquire-By-Hash, so apt fetches that copy, which never changes), then at its own path,
+# then Release, Release.gpg, and InRelease. Earlier by-hash copies stay, for clients still holding
+# an older InRelease.
 # Arguments:
 #   <dir holding dists/>
 ################################################################################
 metadata__apt_write() {
-  local dist="$1/dists/${SUITE}" arch f
+  local dist="$1/dists/${SUITE}" arch f bin sha
   for arch in $(metadata__deb_architectures); do
+    bin="main/binary-${arch}"
     for f in Packages Packages.gz; do
-      target__file_put "${dist}/main/binary-${arch}/${f}" \
-        "deb/dists/${SUITE}/main/binary-${arch}/${f}"
+      sha="$(sha256sum "${dist}/${bin}/${f}" | cut -d' ' -f1)"
+      target__file_put "${dist}/${bin}/${f}" "deb/dists/${SUITE}/${bin}/by-hash/SHA256/${sha}"
+    done
+    for f in Packages Packages.gz; do
+      target__file_put "${dist}/${bin}/${f}" "deb/dists/${SUITE}/${bin}/${f}"
     done
   done
   for f in Release Release.gpg InRelease; do
