@@ -24,9 +24,9 @@ keys/archive.asc                (and the other files in keys/ during a rotation)
 - `Packages` exists for each deb architecture but `all`; architecture-independent packages are
   listed in every one.
 - Metadata uses relative paths, so the bucket works behind any domain.
-- Packages are immutable (cached for a year), so a path never gets new bytes. An rpm signed
-  again (by rekey, or a retried publish) gets a new path rather than overwriting the old one, and
-  each keyring build is released as its build time (Unix seconds), so a rebuild gets new
+- Packages are immutable (cached for `package_max_age`), so a path never gets new bytes. An rpm
+  signed again (by rekey, or a retried publish) gets a new path rather than overwriting the old
+  one, and each keyring build is released as its build time (Unix seconds), so a rebuild gets new
   filenames.
 - `Release` says `Acquire-By-Hash`, so apt fetches each `Packages` file from `by-hash/`, under the
   hash `InRelease` lists, and those never change either. `Release` lists no SHA512, as Debian's
