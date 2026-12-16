@@ -8,7 +8,9 @@
 #   keyring.sh <outdir>
 #
 # Packages every public key in keys/ (the archive public key without keys/archive.asc) with
-# nfpm, at the latest keyring version in state with the patch bumped (1.0.0 first). Writes
+# nfpm, at the latest keyring version in state with the patch bumped (1.0.0 first), and the build
+# time (Unix epoch seconds) as the release: a rebuild of a version whose run never recorded it
+# gets new filenames, so caches never serve the earlier build's bytes under them. Writes
 # <outdir>/result.json and <outdir>/files/.
 #
 # Environment: ARCHIVE_GPG_KEY, GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID (required);
@@ -72,15 +74,16 @@ write_admit_result() {
 }
 
 ################################################################################
-# Builds the keyring rpm and deb with nfpm.
+# Builds the keyring rpm and deb with nfpm, both with the same release.
 # Arguments:
-#   <version> <files dir>
+#   <version> <release> <files dir>
 ################################################################################
 build_keyring_packages() {
-  local version="$1" files="$2" fmt
+  local version="$1" release="$2" files="$3" fmt
   for fmt in rpm deb; do
-    (cd "${ROOT}" && KEYRING_VERSION="${version}" nfpm package -f keyring/nfpm.yaml -p "${fmt}" \
-      -t "${files}/" > /dev/null) || log__fatal "nfpm failed to build the ${fmt} keyring"
+    (cd "${ROOT}" && KEYRING_VERSION="${version}" KEYRING_RELEASE="${release}" \
+      nfpm package -f keyring/nfpm.yaml -p "${fmt}" -t "${files}/" > /dev/null) \
+      || log__fatal "nfpm failed to build the ${fmt} keyring"
   done
 }
 
@@ -90,15 +93,20 @@ build_keyring_packages() {
 #   <outdir>
 ################################################################################
 main() {
-  local out version
+  local out version built
   base__env_require ARCHIVE_GPG_KEY GITHUB_SERVER_URL GITHUB_REPOSITORY GITHUB_RUN_ID
-  mkdir -p "$1/files"
+  mkdir -p "$1"
   out="$(cd "$1" && pwd)"
   keys__archive_load
   version="$(next_keyring_version)"
   mkdir -p "${ROOT}/keyring/build"
   export_public_keys "${ROOT}/keyring/build/keys.asc"
-  build_keyring_packages "${version}" "${out}/files"
+  # Built apart, then swapped in, so files/ holds this build alone (an earlier run's would be
+  # admitted too: each build has its own filenames).
+  built="$(mktemp -d)"
+  build_keyring_packages "${version}" "$(date -u +%s)" "${built}"
+  rm -rf "${out}/files"
+  mv "${built}" "${out}/files"
   write_admit_result "${version}" "${out}/files" "${out}/result.json"
   log__info "keyring: built ${KEYRING}@${version}"
 }
