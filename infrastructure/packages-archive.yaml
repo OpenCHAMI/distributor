@@ -4,10 +4,8 @@
 AWSTemplateFormatVersion: '2010-09-09'
 
 Description: >-
-  Production hosting for the OpenCHAMI package archive: the S3 bucket the
-  distributor publishes into, a CloudFront distribution that serves it over
-  HTTPS on a custom domain, and the GitHub OIDC role the distributor's
-  workflows assume. See infrastructure/README.md and docs/operations/deployment.md.
+  The OpenCHAMI package archive: the bucket the distributor publishes into, served by CloudFront
+  (docs/operations/deployment/README.md).
 
 Metadata:
   AWS::CloudFormation::Interface:
@@ -40,67 +38,47 @@ Parameters:
     Type: String
     Default: openchami-packages
     AllowedPattern: '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$'
-    Description: >-
-      Archive bucket name. Must match target.s3.bucket in config/distributor.yaml.
-      Created in this stack's region, which must match target.s3.region.
+    Description: Must match target.s3.bucket; the stack's region must match target.s3.region.
 
   MetadataMaxAgeSeconds:
     Type: Number
     Default: 300
     MinValue: 0
     MaxValue: 86400
-    Description: >-
-      Must match target.s3.metadata_max_age. Used only as the CloudFront fallback
-      TTL; the distributor sets Cache-Control on every object and CloudFront
-      honors it, so no invalidation is needed on publish.
+    Description: Must match target.s3.metadata_max_age (the TTL without Cache-Control).
 
   PackageMaxAgeSeconds:
     Type: Number
     Default: 31536000
     MinValue: 0
     MaxValue: 31536000
-    Description: >-
-      Must match target.s3.package_max_age. Used as the CloudFront maximum TTL,
-      so the package Cache-Control age passes through.
+    Description: Must match target.s3.package_max_age (the maximum TTL).
 
   DomainName:
     Type: String
     Default: packages.openchami.org
-    Description: >-
-      Public hostname clients fetch from. Leave empty to serve on the generated
-      CloudFront domain only.
+    Description: Public hostname; empty serves on the CloudFront domain only.
 
   HostedZoneId:
     Type: String
     Default: ''
-    Description: >-
-      Route 53 zone for DomainName, in THIS account. When set, the stack
-      requests and validates the certificate and creates the alias records.
-      Leave empty if the zone lives elsewhere and pass CertificateArn instead.
+    Description: DomainName's zone, in this account; else pass CertificateArn.
 
   CertificateArn:
     Type: String
     Default: ''
-    Description: >-
-      Existing ACM certificate for DomainName, in us-east-1 (CloudFront only
-      accepts us-east-1). Required when HostedZoneId is empty and a custom
-      domain is wanted.
+    Description: Existing us-east-1 certificate for DomainName, when HostedZoneId is empty.
 
   PriceClass:
     Type: String
     Default: PriceClass_100
     AllowedValues: [PriceClass_100, PriceClass_200, PriceClass_All]
-    Description: >-
-      PriceClass_100 is North America, Europe and Israel. Widen it if partners
-      outside those regions see slow installs.
+    Description: PriceClass_100 covers North America, Europe, and Israel; widen for slow installs.
 
   CloudFrontLogBucketDomainName:
     Type: String
     Default: ''
-    Description: >-
-      Optional existing log bucket, as its full domain name, e.g.
-      my-logs.s3.amazonaws.com. It must have ACLs enabled for CloudFront
-      logging. Leave empty for no access logs.
+    Description: Optional log bucket domain (my-logs.s3.amazonaws.com), ACLs enabled.
 
   GitHubOwner:
     Type: String
@@ -115,19 +93,13 @@ Parameters:
   GitHubSubjectClaim:
     Type: String
     Default: 'ref:refs/heads/main'
-    Description: >-
-      Subject claim suffix the role trusts, after repo:<owner>/<repo>:. The
-      default admits only workflows running on main, which is where poll.yml
-      runs. Use environment:<name> once publishing moves behind a protected
-      GitHub Environment. A bare * admits any ref, including pull requests.
+    Description: Trusted subject after repo:<owner>/<repo>:, e.g. environment:<name>; never *.
 
   CreateOidcProvider:
     Type: String
     Default: 'true'
     AllowedValues: ['true', 'false']
-    Description: >-
-      Create the GitHub OIDC provider. An account may hold only one, so set
-      this to false and pass ExistingOidcProviderArn if it already exists.
+    Description: false, with ExistingOidcProviderArn, when the account already has one.
 
   ExistingOidcProviderArn:
     Type: String
@@ -137,20 +109,13 @@ Parameters:
   PermissionsBoundaryArn:
     Type: String
     Default: ''
-    Description: >-
-      Boundary attached to the publisher role and user. Required when deploying
-      as the deployer role from deployer-role.yaml, which may only create
-      principals that carry it; optional when deploying as an administrator.
+    Description: The deployer stack's PermissionsBoundaryArn output; required as the deployer role.
 
   CreateFallbackIamUser:
     Type: String
     Default: 'false'
     AllowedValues: ['true', 'false']
-    Description: >-
-      Create an IAM user with the same archive permissions, for the
-      AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY path the distributor's
-      workflows use today. No access key is created here; make one out of band
-      so the secret never lands in CloudFormation state.
+    Description: The IAM user the workflows publish as; mint its key out of band, never here.
 
 Conditions:
   HasCustomDomain: !Not [!Equals [!Ref DomainName, '']]
@@ -176,17 +141,13 @@ Conditions:
   HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, '']]
 
 Resources:
-  # The archive itself. Retained on stack delete: the packages clients have
-  # already installed must stay fetchable, and republishing them would change
-  # nothing but their mtime.
+  # Retained on stack delete: clients still fetch from it.
   ArchiveBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
       BucketName: !Ref BucketName
-      # Reads come through CloudFront's origin access control, so nothing in
-      # the bucket is publicly reachable by its S3 URL.
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         BlockPublicPolicy: true
@@ -249,12 +210,8 @@ Resources:
         SigningBehavior: always
         SigningProtocol: sigv4
 
-  # The distributor sets Cache-Control on every upload: packages
-  # public,max-age=<package_max_age>,immutable and metadata and keys
-  # public,max-age=<metadata_max_age>,must-revalidate. MinTTL 0 keeps
-  # CloudFront from flooring the short metadata age upward, and MaxTTL at the
-  # package age lets the immutable package age through, so the origin's header
-  # decides everything and publishing needs no invalidation.
+  # The TTLs defer to the Cache-Control the distributor sets on every object: MinTTL 0 lets
+  # metadata through at its own age, MaxTTL at the package age lets immutable packages through.
   ArchiveCachePolicy:
     Type: AWS::CloudFront::CachePolicy
     Properties:
@@ -355,12 +312,8 @@ Resources:
       Tags:
         - {Key: application, Value: openchami-distributor}
 
-  # Exactly what docs/operations/deployment.md lists and nothing else.
-  # s3:ListBucket is load-bearing, not convenience: without it S3 answers a
-  # missing object with 403 rather than 404, and publish fails instead of
-  # starting a repository's metadata fresh. s3:DeleteObject is needed by prune,
-  # retention and rekey. No cloudfront:CreateInvalidation: the cache policy
-  # honors the origin's Cache-Control, so metadata expires on its own.
+  # s3:ListBucket is load-bearing: without it S3 answers a missing object with 403, not 404, and
+  # publish fails instead of starting a repository's metadata fresh.
   ArchiveWritePolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -387,12 +340,8 @@ Resources:
               - s3:PutObject
               - s3:DeleteObject
             Resource: !Sub '${ArchiveBucket.Arn}/*'
-          # The two denies below are not redundant with the allows above. An
-          # allow-list only holds while this is the identity's only policy; a
-          # deny beats every allow, in any policy, forever. So even if this
-          # identity were granted administrator access by mistake, it still
-          # could not touch the website bucket, the hosted zones, or the
-          # distribution. That is what makes a key safe to hand to CI.
+          # Not redundant with the allows: a deny beats every allow in any policy, so a policy
+          # attached by mistake can't widen this identity.
           - Sid: DenyAnythingButArchivePublishing
             Effect: Deny
             NotAction:
@@ -441,9 +390,7 @@ Resources:
       Tags:
         - {Key: application, Value: openchami-distributor}
 
-  # The long-lived-credential path the distributor's workflows use today. No
-  # access key is created here, so no secret is ever readable from stack state;
-  # infrastructure/README.md has the command to mint one.
+  # No access key here, so no secret lands in stack state (docs/operations/deployment/access.md).
   PublisherUser:
     Type: AWS::IAM::User
     Condition: ShouldCreateFallbackIamUser

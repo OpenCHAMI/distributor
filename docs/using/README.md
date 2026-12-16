@@ -27,7 +27,7 @@ Setup has the same two steps on either system:
 What stays published: the latest patch of each minor version for the current and previous major
 version of each package, plus versions a maintainer pinned. See [retention](../design/retention.md).
 
-`<base URL>` below is the repository's public address, set by the deployment
-([operations](../operations/deployment.md)).
+A 404 for a package or metadata file means the metadata your client holds is older than the
+archive keeps files for. Refresh it and retry: `dnf makecache --refresh`, or `apt-get update`.
 
 [Back to the documentation index](../README.md)

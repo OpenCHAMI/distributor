@@ -10,13 +10,13 @@ keyring installed.
 
 ```bash
 curl -fsSL --create-dirs -o /etc/apt/keyrings/openchami-bootstrap.asc \
-  <base URL>/keys/archive.asc
-echo "deb [signed-by=/etc/apt/keyrings/openchami-bootstrap.asc] <base URL>/deb stable main" \
+  https://packages.openchami.org/keys/archive.asc
+echo "deb [signed-by=/etc/apt/keyrings/openchami-bootstrap.asc] https://packages.openchami.org/deb stable main" \
   > /etc/apt/sources.list.d/openchami.list
 apt-get update
 apt-get install openchami-keyring
 
-echo "deb [signed-by=/usr/share/keyrings/openchami-keyring.asc] <base URL>/deb stable main" \
+echo "deb [signed-by=/usr/share/keyrings/openchami-keyring.asc] https://packages.openchami.org/deb stable main" \
   > /etc/apt/sources.list.d/openchami.list
 rm /etc/apt/keyrings/openchami-bootstrap.asc
 apt-get update

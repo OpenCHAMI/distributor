@@ -12,10 +12,10 @@ the keyring installed.
 # /etc/yum.repos.d/openchami.repo
 [openchami]
 name=OpenCHAMI
-baseurl=<base URL>/rpm
+baseurl=https://packages.openchami.org/rpm
 gpgcheck=1
 repo_gpgcheck=1
-gpgkey=<base URL>/keys/archive.asc
+gpgkey=https://packages.openchami.org/keys/archive.asc
 skip_if_unavailable=0
 ```
 

@@ -9,8 +9,8 @@ Which published versions stay, applied by [prune](pruning.md) per package name a
 
 | Versions | Kept |
 |---|---|
-| current major (N) and N−1 | the latest patch of each minor |
-| N−2 and older | none |
+| current major (N) and N-1 | the latest patch of each minor |
+| N-2 and older | none |
 | in the repo's `retain` | always |
 | a `major.minor` in the repo's `keep_releases` | its latest patch, always |
 

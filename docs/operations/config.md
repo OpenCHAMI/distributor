@@ -6,13 +6,14 @@ SPDX-License-Identifier: MIT
 # Config
 
 `config/distributor.yaml` is the live configuration: poll reads it from the latest `main` on
-every run. Its comments describe every setting; `schemas/distributor.schema.json` defines what's
-valid, and `validate` checks it on every pull request. This page covers what the comments don't:
-what a change sets in motion.
+every run. Its comments describe every setting;
+[`schemas/distributor.schema.json`](../../schemas/distributor.schema.json) defines what's valid,
+and `validate` checks it on every pull request. This page covers what the comments don't: what a
+change sets in motion.
 
 | Section | What it controls |
 |---|---|
-| `target` | where to publish ([deployment](deployment.md)) |
+| `target` | where to publish ([deployment](deployment/README.md)) |
 | `architectures`, `max_releases`, `archive_key` | what's published, how many releases one poll admits, the archive key's warning period |
 | `publishers` | who may push the tags of releases that get published |
 | `repos` | which service repos are polled, and each one's `allow`, `deny`, `retain`, and `keep_releases` |

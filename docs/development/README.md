@@ -9,11 +9,11 @@ The distributor is shell scripts run by GitHub Actions workflows, with the decis
 JSON in jq modules. Nothing runs outside CI; the integration tests run it on real GitHub.
 
 ```text
-.github/workflows/   poll.yml wires one reusable workflow per stage (_discover, _admit, …);
+.github/workflows/   poll.yml wires one reusable workflow per stage (_discover, _admit, ...);
                      keyring.yml, rekey.yml, validate.yml stand alone
-scripts/             one script per job step: discover, admit, publish, record, prune, …
+scripts/             one script per job step: discover, admit, publish, record, prune, ...
 scripts/lib/         shared bash: config, state, github, target, keys, package, metadata, log
-scripts/jq/          shared jq modules: state, version, repo, publishers, retention, …
+scripts/jq/          shared jq modules: state, version, repo, publishers, retention, ...
 config/              distributor.yaml, the live config
 schemas/             JSON Schemas for the config and state, and the check-jsonschema pin
 state/               state.json, written only by record

@@ -48,10 +48,7 @@
 #                       deleted right away.
 #
 # Credentials come from the AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY secrets;
-# the ARCHIVE_GPG_KEY secret signs. Bucket setup: docs/operations/deployment.md.
-#
-# TODO: the real bucket (a group decision, docs/operations/deployment.md). Until it exists
-# and the secrets are set, every poll fails at its keys job.
+# the ARCHIVE_GPG_KEY secret signs. Bucket setup: docs/operations/deployment/README.md.
 target:
   s3: {bucket: openchami-packages, region: us-east-1, metadata_max_age: 300,
     package_max_age: 31536000, removal_delay: 21600}
