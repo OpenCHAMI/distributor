@@ -35,9 +35,9 @@
 #   target.s3.endpoint: endpoint URL, for S3-compatible services other than
 #                       AWS (optional)
 #   target.s3.metadata_max_age: seconds caches (a CDN) may keep metadata and
-#                       keys before refetching (required). 0: every request
-#                       revalidates, so clients never read metadata older than
-#                       the bucket's.
+#                       keys before refetching (required; e.g. 300). 0: every
+#                       request revalidates, so clients never read metadata
+#                       older than the bucket's.
 #   target.s3.package_max_age: seconds caches may keep packages (required;
 #                       e.g. 31536000, a year: a package never changes)
 #   target.s3.removal_delay: seconds a package or metadata file stays on the
@@ -53,7 +53,7 @@
 # TODO: the real bucket (a group decision, docs/operations/deployment.md). Until it exists
 # and the secrets are set, every poll fails at its keys job.
 target:
-  s3: {bucket: openchami-packages, region: us-east-1, metadata_max_age: 0,
+  s3: {bucket: openchami-packages, region: us-east-1, metadata_max_age: 300,
     package_max_age: 31536000, removal_delay: 21600}
 
 # -------------------------------------------------------------------------

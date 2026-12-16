@@ -46,7 +46,7 @@ Parameters:
 
   MetadataMaxAgeSeconds:
     Type: Number
-    Default: 0
+    Default: 300
     MinValue: 0
     MaxValue: 86400
     Description: >-
