@@ -93,15 +93,20 @@ build_keyring_packages() {
 #   <outdir>
 ################################################################################
 main() {
-  local out version
+  local out version built
   base__env_require ARCHIVE_GPG_KEY GITHUB_SERVER_URL GITHUB_REPOSITORY GITHUB_RUN_ID
-  mkdir -p "$1/files"
+  mkdir -p "$1"
   out="$(cd "$1" && pwd)"
   keys__archive_load
   version="$(next_keyring_version)"
   mkdir -p "${ROOT}/keyring/build"
   export_public_keys "${ROOT}/keyring/build/keys.asc"
-  build_keyring_packages "${version}" "$(date -u +%s)" "${out}/files"
+  # Built apart, then swapped in, so files/ holds this build alone (an earlier run's would be
+  # admitted too: each build has its own filenames).
+  built="$(mktemp -d)"
+  build_keyring_packages "${version}" "$(date -u +%s)" "${built}"
+  rm -rf "${out}/files"
+  mv "${built}" "${out}/files"
   write_admit_result "${version}" "${out}/files" "${out}/result.json"
   log__info "keyring: built ${KEYRING}@${version}"
 }
