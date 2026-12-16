@@ -16,7 +16,7 @@
         "s3": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["bucket", "region", "metadata_max_age", "package_max_age"],
+          "required": ["bucket", "region", "metadata_max_age", "package_max_age", "removal_delay"],
           "properties": {
             "bucket": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$" },
             "region": { "type": "string", "minLength": 1 },
@@ -32,6 +32,11 @@
             },
             "package_max_age": {
               "description": "Seconds caches may keep packages (Cache-Control max-age), e.g. 31536000.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "removal_delay": {
+              "description": "Seconds a file stays on the target after the metadata stops listing it; more than metadata_max_age, when that isn't 0. 0 deletes right away.",
               "type": "integer",
               "minimum": 0
             }

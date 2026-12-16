@@ -102,6 +102,32 @@ target__file_list() {
 }
 
 ################################################################################
+# The files directly in a directory, with when each was last written.
+# Arguments:
+#   <dir>
+# Outputs:
+#   [{key, name, at (Unix seconds)}] as JSON on stdout.
+################################################################################
+target__file_list_times() {
+  target__aws s3api list-objects-v2 --bucket "$(config__get .target.s3.bucket)" --prefix "$1/" \
+    --delimiter / --output json \
+    | base__jq -c --arg p "$1/" 'import "target" as target; target::files_with_times($p)'
+}
+
+################################################################################
+# Every file under a directory, with when each was last written.
+# Arguments:
+#   <dir>
+# Outputs:
+#   [{key, name, at (Unix seconds)}] as JSON on stdout.
+################################################################################
+target__file_list_tree_times() {
+  target__aws s3api list-objects-v2 --bucket "$(config__get .target.s3.bucket)" --prefix "$1/" \
+    --output json \
+    | base__jq -c --arg p "$1/" 'import "target" as target; target::files_with_times($p)'
+}
+
+################################################################################
 # Every file under a directory.
 # Arguments:
 #   <dir>

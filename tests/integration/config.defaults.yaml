@@ -175,10 +175,16 @@ s3:
 
   # The metadata-max-age the tests give the distributor's target, in seconds.
   #
-  # Default: 60
-  metadata_max_age: 60
+  # Default: 0
+  metadata_max_age: 0
 
   # The package-max-age the tests give the distributor's target, in seconds.
   #
   # Default: 31536000
   package_max_age: 31536000
+
+  # The removal delay the tests give the distributor's target, in seconds: 0, so prune deletes
+  # in the poll the tests wait on.
+  #
+  # Default: 0
+  removal_delay: 0

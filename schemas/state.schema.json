@@ -46,11 +46,19 @@
             "arch": { "enum": ["x86_64", "aarch64", "noarch", "amd64", "arm64", "all"] },
             "filename": { "type": "string", "minLength": 1 },
             "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-            "status": { "enum": ["published", "pruned"] },
+            "status": {
+              "description": "prune_scheduled: out of the metadata, its file deleted once delete_after has passed.",
+              "enum": ["published", "prune_scheduled", "pruned"]
+            },
             "reason": {
               "description": "Why it was pruned: retention, or denied repo key <fingerprint>.",
               "type": "string",
               "minLength": 1
+            },
+            "delete_after": {
+              "description": "When prune may delete its file (prune_scheduled, and kept once pruned), UTC, YYYY-MM-DDTHH:MM:SSZ.",
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
             },
             "signed_with": {
               "description": "Fingerprint of the archive key that signed it (rpm only): what rekey re-signs, and the rpm's directory on the target.",
@@ -66,6 +74,10 @@
             {
               "if": { "properties": { "status": { "const": "pruned" } } },
               "then": { "required": ["reason"] }
+            },
+            {
+              "if": { "properties": { "status": { "const": "prune_scheduled" } } },
+              "then": { "required": ["reason", "delete_after"] }
             },
             {
               "if": { "properties": { "format": { "const": "rpm" } } },

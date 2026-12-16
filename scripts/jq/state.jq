@@ -14,6 +14,12 @@ def published_packages:
     | . + {release: $rel, repo: ($rel | repo::from_release_key), repo_key: $r.repo_key,
         at: $r.at}];
 
+# Packages out of the metadata whose files prune deletes once their delete_after has passed,
+# with their release key: [{release, format, name, filename, delete_after, ...}]
+def prune_scheduled_packages:
+  [to_entries[] | .key as $rel
+    | .value.packages[] | select(.status == "prune_scheduled") | . + {release: $rel}];
+
 # Packages still published whose repo key the config ($cfg: the repos, keyed by name) now
 # denies (all, or those admitted at or after the entry's `since`): what prune removes next.
 # [{release, repo, format, name, filename, signed_with, signed_sha256, fingerprint}]

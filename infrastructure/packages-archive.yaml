@@ -477,7 +477,9 @@ Outputs:
   DistributorTargetConfig:
     Description: Paste into config/distributor.yaml, replacing the placeholder target.
     Value: !Sub
-      - 'target: {s3: {bucket: ${Bucket}, region: ${AWS::Region}, metadata_max_age: ${MaxAge}, package_max_age: ${PackageMaxAge}}}'
+      - >-
+        target: {s3: {bucket: ${Bucket}, region: ${AWS::Region}, metadata_max_age: ${MaxAge},
+        package_max_age: ${PackageMaxAge}, removal_delay: 21600}}
       - {Bucket: !Ref ArchiveBucket, MaxAge: !Ref MetadataMaxAgeSeconds,
          PackageMaxAge: !Ref PackageMaxAgeSeconds}
 
