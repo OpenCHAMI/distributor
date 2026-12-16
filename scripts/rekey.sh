@@ -48,9 +48,8 @@ rpms_not_signed_with_archive_key() {
 resign_rpm_batch() {
   local dir="$2" f old new meta
   mkdir -p "${dir}"
-  # Both paths: a rerun after an unrecorded batch finds the metadata already at the new one.
-  jq -r --arg fpr "${ARCHIVE_FPR}" '.[] | "packages/\(.signed_with)/\(.filename)",
-    "packages/\($fpr)/\(.filename)"' <<< "$1" > "${dir}/excludes"
+  # By filename: a rerun after an unrecorded batch finds the metadata already at the new path.
+  metadata__excludes rpm "$1" > "${dir}/excludes"
   while IFS=$'\t' read -r f old; do
     old="$(package__target_path rpm "" "${f}" "${old}")"
     new="$(package__target_path rpm "" "${f}" "${ARCHIVE_FPR}")"
