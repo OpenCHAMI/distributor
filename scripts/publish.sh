@@ -40,19 +40,43 @@ admitted_packages() {
 }
 
 ################################################################################
-# Copies the new packages into the staging dir at their target paths, signing the rpms.
+# Signs a copy of each new rpm with the archive key.
+# Globals:
+#   ARCHIVE_FPR (keys__archive_load)
 # Arguments:
-#   <rpm|deb> <new packages (admitted_packages)> <staging dir>
+#   <new packages (admitted_packages)> <signing dir>
+# Outputs:
+#   The packages as a JSON array on stdout, each with its path at the signed copy, signed_with,
+#   and signed_sha256.
+################################################################################
+sign_rpms() {
+  local p signed
+  mkdir -p "$2"
+  while IFS= read -r p; do
+    signed="$2/$(jq -r .filename <<< "${p}")"
+    cp "$(jq -r .path <<< "${p}")" "${signed}"
+    keys__rpm_sign "${signed}"
+    jq -c --arg path "${signed}" --arg fpr "${ARCHIVE_FPR}" \
+      --arg sha "$(sha256sum "${signed}" | cut -d' ' -f1)" \
+      '. + {path: $path, signed_with: $fpr, signed_sha256: $sha}' <<< "${p}"
+  done < <(jq -c '.[]' <<< "$1") | jq -c -s .
+}
+
+################################################################################
+# Copies the new packages into the staging dir at their target paths.
+# Arguments:
+#   <rpm|deb> <new packages (admitted_packages, rpms through sign_rpms)> <staging dir>
 ################################################################################
 stage_packages() {
-  local fmt="$1" new="$2" dir="$3" name filename path signed_with rel dest
-  while IFS=$'\t' read -r name filename path signed_with; do
-    rel="$(package__target_path "${fmt}" "${name}" "${filename}" "${signed_with}")"
+  local fmt="$1" new="$2" dir="$3" name filename path signed_with signed_sha256 rel dest
+  while IFS=$'\t' read -r name filename path signed_with signed_sha256; do
+    rel="$(package__target_path "${fmt}" "${name}" "${filename}" "${signed_with}" \
+      "${signed_sha256}")"
     dest="${dir}/${rel#*/}"
     mkdir -p "$(dirname "${dest}")"
     cp "${path}" "${dest}"
-    if [[ "${fmt}" == rpm ]]; then keys__rpm_sign "${dest}"; fi
-  done < <(jq -r '.[] | [.name, .filename, .path, .signed_with // ""] | @tsv' <<< "${new}")
+  done < <(jq -r '.[] | [.name, .filename, .path, .signed_with // "", .signed_sha256 // ""]
+    | @tsv' <<< "${new}")
 }
 
 ################################################################################
@@ -61,10 +85,11 @@ stage_packages() {
 #   <rpm|deb> <new packages (admitted_packages)> <staging dir>
 ################################################################################
 upload_packages() {
-  local fmt="$1" new="$2" dir="$3" name filename signed_with rel
-  jq -r '.[] | [.name, .filename, .signed_with // ""] | @tsv' <<< "${new}" |
-    while IFS=$'\t' read -r name filename signed_with; do
-      rel="$(package__target_path "${fmt}" "${name}" "${filename}" "${signed_with}")"
+  local fmt="$1" new="$2" dir="$3" name filename signed_with signed_sha256 rel
+  jq -r '.[] | [.name, .filename, .signed_with // "", .signed_sha256 // ""] | @tsv' <<< "${new}" |
+    while IFS=$'\t' read -r name filename signed_with signed_sha256; do
+      rel="$(package__target_path "${fmt}" "${name}" "${filename}" "${signed_with}" \
+        "${signed_sha256}")"
       printf '%s\0%s\0' "${dir}/${rel#*/}" "${rel}"
     done | xargs -0 -n 2 -P 8 bash -c 'source "$0"; target__file_put "$1" "$2"' \
       "${ROOT}/scripts/lib/target.sh"
@@ -72,22 +97,21 @@ upload_packages() {
 
 ################################################################################
 # Writes the delta for record: each new package published, rpms with the archive key that
-# signed them (signed_with), so rekey knows what to re-sign.
-# Globals:
-#   ARCHIVE_FPR (keys__archive_load)
+# signed them (signed_with), so rekey knows what to re-sign, and the signed bytes' sha256
+# (signed_sha256), which with it names the rpm's path.
 # Arguments:
-#   <rpm|deb> <delta file> <new packages (admitted_packages)>
+#   <rpm|deb> <delta file> <new packages (admitted_packages, rpms through sign_rpms)>
 ################################################################################
 write_publish_delta() {
-  jq -n --arg fmt "$1" --arg fpr "${ARCHIVE_FPR}" --argjson new "$3" '{format: $fmt, patches: [
+  jq -n --arg fmt "$1" --argjson new "$3" '{format: $fmt, patches: [
     $new[] | {release, filename, status: "published"}
-    + (if $fmt == "rpm" then {signed_with: $fpr} else {} end)]}' > "$2"
+    + (if $fmt == "rpm" then {signed_with, signed_sha256} else {} end)]}' > "$2"
 }
 
 ################################################################################
-# Publishes one format: writes the delta (rpms record the archive key that signed them, so rekey
-# knows what to re-sign), then the packages, then the metadata merging them in, so metadata never
-# points at a missing file.
+# Publishes one format: signs the rpms, writes the delta (rpms record the archive key that signed
+# them, so rekey knows what to re-sign), then the packages, then the metadata merging them in, so
+# metadata never points at a missing file.
 # Arguments:
 #   <rpm|deb> <outdir> [admit dir...]
 ################################################################################
@@ -107,11 +131,10 @@ main() {
   log__info "publish ${fmt}: $(jq length <<< "${new}") new"
 
   keys__archive_load
-  # rpms are signed with the archive key below, and their path on the target names it.
-  new="$(jq -c --arg fmt "${fmt}" --arg fpr "${ARCHIVE_FPR}" \
-    'map(if $fmt == "rpm" then . + {signed_with: $fpr} else . end)' <<< "${new}")"
-  write_publish_delta "${fmt}" "${delta}" "${new}"
   work="$(mktemp -d)"
+  # First: an rpm's path on the target names the key that signed it and the signed bytes' sha256.
+  if [[ "${fmt}" == rpm ]]; then new="$(sign_rpms "${new}" "${work}/signed")"; fi
+  write_publish_delta "${fmt}" "${delta}" "${new}"
   # A retried publish replaces the new packages' existing entries instead of duplicating them.
   metadata__excludes "${fmt}" "${new}" > "${work}/excludes"
   stage_packages "${fmt}" "${new}" "${work}/new"

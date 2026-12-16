@@ -55,15 +55,16 @@ package__is_arch_supported() {
 
 ################################################################################
 # A package's path on the target. An rpm sits under the fingerprint of the archive key that
-# signed it, so a re-signed rpm gets a new path and cached copies of the old bytes go unused.
+# signed it and the sha256 of its signed bytes: signing again (a rekey, a retried publish) gives
+# new bytes, so they get a new path and caches never serve a stale copy under an old one.
 # Arguments:
-#   <format> <name> <filename> [<signed_with> (rpm)]
+#   <format> <name> <filename> [<signed_with> <signed_sha256> (rpm)]
 # Outputs:
 #   The path on stdout.
 ################################################################################
 package__target_path() {
   case "$1" in
-    rpm) echo "rpm/packages/$4/$3" ;;
+    rpm) echo "rpm/packages/$4/$5/$3" ;;
     deb) echo "deb/pool/main/${2:0:1}/$2/$3" ;;
   esac
 }

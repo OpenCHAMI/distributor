@@ -16,7 +16,7 @@ def published_packages:
 
 # Packages still published whose repo key the config ($cfg: the repos, keyed by name) now
 # denies (all, or those admitted at or after the entry's `since`): what prune removes next.
-# [{release, repo, format, name, filename, signed_with, fingerprint}]
+# [{release, repo, format, name, filename, signed_with, signed_sha256, fingerprint}]
 def published_packages_with_denied_key($cfg):
   [published_packages[]
     | . as $p
@@ -24,7 +24,8 @@ def published_packages_with_denied_key($cfg):
         | select(.fingerprint == $p.repo_key)
         | select(.since == null or (($p.at | fromdateiso8601) >= (.since | fromdateiso8601))))
     | {release: $p.release, repo: $p.repo, format: $p.format, name: $p.name,
-       filename: $p.filename, signed_with: $p.signed_with, fingerprint}];
+       filename: $p.filename, signed_with: $p.signed_with, signed_sha256: $p.signed_sha256,
+       fingerprint}];
 
 # The repos that have recorded each package name, in any status: {name: [repo]}.
 def package_owners:

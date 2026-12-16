@@ -26,8 +26,8 @@ metadata__deb_architectures() {
 
 ################################################################################
 # Rebuilds the rpm metadata: starts from the target's repodata, drops the entries for the files
-# named in <excludes> (one filename per line, in any directory), merges in <new>/packages/**.rpm
-# (already signed), and signs repomd.xml.
+# named in <excludes> (one filename per line, in any directory), merges in the rpms under
+# <new>/packages/<fingerprint>/<sha256>/ (already signed), and signs repomd.xml.
 # Arguments:
 #   <work dir> <new dir> <excludes file>
 # Outputs:
@@ -48,7 +48,7 @@ metadata__rpm_build() {
       createrepo_c "${RPM_COMPRESS[@]}" --update --skip-stat --recycle-pkglist "${args[@]}" "${old}"
     fi
   fi
-  compgen -G "${new}/packages/*/*.rpm" > /dev/null && have_new=true
+  compgen -G "${new}/packages/*/*/*.rpm" > /dev/null && have_new=true
   [[ "${have_new}" == true ]] && createrepo_c "${RPM_COMPRESS[@]}" "${new}"
 
   local result
